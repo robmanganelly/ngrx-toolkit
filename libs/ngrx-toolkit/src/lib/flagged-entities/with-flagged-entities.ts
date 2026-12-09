@@ -16,7 +16,6 @@ import {
 } from './models';
 
 /**
- * @experimental
  * @description
  *
  * Owns an entity collection and a closed set of boolean flags per entity,

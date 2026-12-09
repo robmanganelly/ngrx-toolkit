@@ -23,7 +23,6 @@ import {
 type Updater = PartialStateUpdater<FlaggedEntityStateRecord>;
 
 /**
- * @experimental
  * @description
  *
  * Adds an entity to the end of a flagged collection. Does nothing if an
@@ -49,7 +48,6 @@ export function addFlaggedEntity(
 }
 
 /**
- * @experimental
  * @description
  *
  * Adds entities to the end of a flagged collection. Skips ids that exist and
@@ -75,7 +73,6 @@ export function addFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Adds an entity to the start of a flagged collection. Does nothing if an
@@ -101,7 +98,6 @@ export function prependFlaggedEntity(
 }
 
 /**
- * @experimental
  * @description
  *
  * Adds entities to the start of a flagged collection, keeping their input
@@ -128,7 +124,6 @@ export function prependFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Adds an entity, or replaces the entity with the same id in place. A
@@ -154,7 +149,6 @@ export function setFlaggedEntity(
 }
 
 /**
- * @experimental
  * @description
  *
  * Adds entities, or replaces entities with the same ids in place. For a
@@ -181,7 +175,6 @@ export function setFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Replaces the whole collection with a new dataset and clears every flag.
@@ -209,7 +202,6 @@ export function setAllFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Replaces the whole collection with a reload of the same dataset. Flags are
@@ -245,7 +237,6 @@ export function refreshAllFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Adds an entity, or shallow-merges it into the entity with the same id. A
@@ -271,7 +262,6 @@ export function upsertFlaggedEntity(
 }
 
 /**
- * @experimental
  * @description
  *
  * Adds entities, or shallow-merges them into entities with the same ids.
@@ -297,7 +287,6 @@ export function upsertFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Shallow-merges changes into one entity. Does nothing if the id is not in
@@ -337,7 +326,6 @@ export function updateFlaggedEntity(
 }
 
 /**
- * @experimental
  * @description
  *
  * Shallow-merges changes into the entities with the given ids, or into the
@@ -393,7 +381,6 @@ export function updateFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Shallow-merges changes into every entity. Entities keep their flags.
@@ -420,7 +407,6 @@ export function updateAllFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Removes an entity and clears its flags in the same write.
@@ -446,7 +432,6 @@ export function removeFlaggedEntity(
 }
 
 /**
- * @experimental
  * @description
  *
  * Removes the entities with the given ids, or the entities that match a
@@ -482,7 +467,6 @@ export function removeFlaggedEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Removes every entity and clears every flag.

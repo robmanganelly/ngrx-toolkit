@@ -6,7 +6,6 @@ import { ValidFlagNames } from './models';
 const FLAG_NAME = /^[a-z$][a-zA-Z0-9_$]*$/;
 
 /**
- * @experimental
  * @description
  *
  * Creates the config of a flagged entity collection and ensures strong typing.

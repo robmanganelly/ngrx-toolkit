@@ -21,7 +21,6 @@ import {
 type Updater = PartialStateUpdater<FlaggedEntityStateRecord>;
 
 /**
- * @experimental
  * @description
  *
  * Sets a flag on an id, a list of ids, or the entities that match a
@@ -54,7 +53,6 @@ export function flagEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Sets a flag on exactly an id, a list of ids, or the entities that match a
@@ -89,7 +87,6 @@ export function flagOnlyEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Clears a flag on an id, a list of ids, or the entities that match a
@@ -123,7 +120,6 @@ export function unflagEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Flips a flag on an id, a list of ids, or the entities that match a
@@ -158,7 +154,6 @@ export function toggleEntityFlag(
 }
 
 /**
- * @experimental
  * @description
  *
  * Sets a flag on every entity.
@@ -183,7 +178,6 @@ export function flagAllEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Clears a flag on every entity. Other flags stay.
@@ -207,7 +201,6 @@ export function unflagAllEntities(
 }
 
 /**
- * @experimental
  * @description
  *
  * Clears every flag of the collection. Entities stay.
