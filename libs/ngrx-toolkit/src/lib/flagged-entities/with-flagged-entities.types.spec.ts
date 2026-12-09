@@ -122,4 +122,22 @@ describe('withFlaggedEntities types', () => {
     expect(negativeTypes).toEqual(expect.any(Function));
     expect(store.todoFlaggedIds()).toEqual([]);
   });
+
+  it('rejects a leading uppercase or leading underscore flag name', () => {
+    function rejectFlagNames(): void {
+      // @ts-expect-error leading uppercase is not a flag name
+      flaggedEntityConfig({
+        entity: type<{ id: number }>(),
+        flags: ['Selected'],
+      });
+
+      // @ts-expect-error leading underscore is not a flag name
+      flaggedEntityConfig({
+        entity: type<{ id: number }>(),
+        flags: ['_archived'],
+      });
+    }
+
+    expect(rejectFlagNames).toEqual(expect.any(Function));
+  });
 });

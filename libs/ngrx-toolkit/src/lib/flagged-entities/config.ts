@@ -1,34 +1,39 @@
 import { isDevMode } from '@angular/core';
 import { EntityId, SelectEntityId } from '@ngrx/signals/entities';
 import { getFlaggedEntityKeys } from './keys';
-import { FlaggedEntityConfigConstraint } from './models';
+import { EnforceFlagNames, FlaggedEntityConfigConstraint } from './models';
 
-const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+/** Leading lowercase or `$`. `_` is allowed only after the first character. */
+const FLAG_NAME = /^[a-z$][a-zA-Z0-9_$]*$/;
 
 export function flaggedEntityConfig<
   E extends { id: EntityId },
   const F extends readonly [string, ...string[]],
->(config: { entity: E; flags: F }): typeof config;
+>(config: { entity: E; flags: F & EnforceFlagNames<F> }): typeof config;
 export function flaggedEntityConfig<
   E,
   const F extends readonly [string, ...string[]],
 >(config: {
   entity: E;
-  flags: F;
+  flags: F & EnforceFlagNames<F>;
   selectId: SelectEntityId<NoInfer<E>>;
 }): typeof config;
 export function flaggedEntityConfig<
   E extends { id: EntityId },
   const F extends readonly [string, ...string[]],
   const C extends string,
->(config: { entity: E; flags: F; collection: C }): typeof config;
+>(config: {
+  entity: E;
+  flags: F & EnforceFlagNames<F>;
+  collection: C;
+}): typeof config;
 export function flaggedEntityConfig<
   E,
   const F extends readonly [string, ...string[]],
   const C extends string,
 >(config: {
   entity: E;
-  flags: F;
+  flags: F & EnforceFlagNames<F>;
   collection: C;
   selectId: SelectEntityId<NoInfer<E>>;
 }): typeof config;
@@ -62,7 +67,7 @@ export function assertFlaggedEntityConfig(config: {
 
   const seen = new Set<string>();
   for (const flag of flags) {
-    if (!IDENTIFIER.test(flag)) {
+    if (!FLAG_NAME.test(flag)) {
       throw new Error(
         `@ngrx-toolkit/core: withFlaggedEntities flag name "${flag}" is not a valid identifier.`,
       );

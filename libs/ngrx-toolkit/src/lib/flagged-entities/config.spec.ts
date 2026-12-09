@@ -26,12 +26,14 @@ describe('flaggedEntityConfig', () => {
       }),
     ).toThrow(/duplicate flag/);
 
-    expect(() =>
-      flaggedEntityConfig({
-        entity: type<{ id: number }>(),
-        flags: ['not-a-name'],
-      }),
-    ).toThrow(/not a valid identifier/);
+    for (const name of ['Selected', '_archived', '1st', 'not-a-name']) {
+      expect(() =>
+        flaggedEntityConfig({
+          entity: type<{ id: number }>(),
+          flags: [name] as unknown as ['selected'],
+        }),
+      ).toThrow(/not a valid identifier/);
+    }
 
     expect(() =>
       flaggedEntityConfig({
@@ -40,5 +42,24 @@ describe('flaggedEntityConfig', () => {
         collection: '',
       }),
     ).toThrow(/non-empty string/);
+  });
+
+  it('accepts flag names that match the identifier rule, including a private collection', () => {
+    for (const name of ['selected', 'to$do', 'is_dirty', '$pending']) {
+      expect(() =>
+        flaggedEntityConfig({
+          entity: type<{ id: number }>(),
+          flags: [name] as unknown as ['selected'],
+        }),
+      ).not.toThrow();
+    }
+
+    expect(() =>
+      flaggedEntityConfig({
+        entity: type<{ id: number }>(),
+        flags: ['selected'],
+        collection: '_todos',
+      }),
+    ).not.toThrow();
   });
 });

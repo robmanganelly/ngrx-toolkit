@@ -423,11 +423,7 @@ describe('id changes', () => {
     warn.mockRestore();
   });
 
-  it.todo(
-    'moving an entity onto an id that is already in the collection is not specified',
-  );
-
-  it('refuses to move onto an id that is already in the collection', () => {
+  it('throws when a move lands on an id that is already in the collection', () => {
     const config = flaggedEntityConfig({
       entity: type<Keyed>(),
       flags: ['selected'],
@@ -447,6 +443,7 @@ describe('id changes', () => {
         ],
         config,
       ),
+      flagEntities('selected', 'a', config),
     );
 
     expect(() =>
@@ -454,8 +451,90 @@ describe('id changes', () => {
         store,
         updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
       ),
-    ).toThrow(/TODO\(withFlaggedEntities\)/);
+    ).toThrow(
+      '@ngrx-toolkit/core: withFlaggedEntities cannot move entity "a" to id "b": that id is already in the collection.',
+    );
     expect(store.flaggedIds()).toEqual(['a', 'b']);
+    expect(store.selectedFlagIds()).toEqual(['a']);
+  });
+
+  it('leaves state unchanged when an earlier updater in the same patchState precedes a duplicate move', () => {
+    const config = flaggedEntityConfig({
+      entity: type<Keyed>(),
+      flags: ['selected', 'dirty'],
+      selectId: (entity) => entity.key,
+    });
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(config),
+    );
+    const store = new Store();
+    patchState(
+      store,
+      addFlaggedEntities(
+        [
+          { key: 'a', title: 'A' },
+          { key: 'b', title: 'B' },
+        ],
+        config,
+      ),
+      flagEntities('selected', 'a', config),
+    );
+
+    expect(() =>
+      patchState(
+        store,
+        addFlaggedEntity({ key: 'c', title: 'C' }, config),
+        flagEntities('dirty', 'b', config),
+        updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
+      ),
+    ).toThrow(
+      '@ngrx-toolkit/core: withFlaggedEntities cannot move entity "a" to id "b": that id is already in the collection.',
+    );
+    expect(store.flaggedIds()).toEqual(['a', 'b']);
+    expect(store.flaggedEntityMap()['c']).toBeUndefined();
+    expect(store.selectedFlagIds()).toEqual(['a']);
+    expect(store.dirtyFlagIds()).toEqual([]);
+  });
+
+  it('swaps two ids in one update, and both entities lose their flags', () => {
+    const config = flaggedEntityConfig({
+      entity: type<Keyed>(),
+      flags: ['selected'],
+      selectId: (entity) => entity.key,
+    });
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(config),
+    );
+    const store = new Store();
+    patchState(
+      store,
+      addFlaggedEntities(
+        [
+          { key: 'a', title: 'A' },
+          { key: 'b', title: 'B' },
+        ],
+        config,
+      ),
+      flagEntities('selected', ['a', 'b'], config),
+    );
+
+    patchState(
+      store,
+      updateFlaggedEntities(
+        {
+          ids: ['a', 'b'],
+          changes: (entity) => ({ key: entity.key === 'a' ? 'b' : 'a' }),
+        },
+        config,
+      ),
+    );
+
+    expect(store.flaggedIds()).toEqual(['b', 'a']);
+    expect(store.flaggedEntityMap()['b']).toEqual({ key: 'b', title: 'A' });
+    expect(store.flaggedEntityMap()['a']).toEqual({ key: 'a', title: 'B' });
+    expect(store.selectedFlagIds()).toEqual([]);
   });
 });
 

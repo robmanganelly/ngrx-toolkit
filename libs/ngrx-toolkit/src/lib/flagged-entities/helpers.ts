@@ -240,42 +240,83 @@ function warnIdChange(oldId: EntityId, newId: EntityId): void {
   );
 }
 
-function applyUpdate(
+function duplicateMoveError(oldId: EntityId, newId: EntityId): Error {
+  return new Error(
+    `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "${String(oldId)}" to id "${String(newId)}": that id is already in the collection.`,
+  );
+}
+
+type PlannedMove = {
+  oldId: EntityId;
+  newId: EntityId;
+  updated: any;
+};
+
+/**
+ * Plans every update against the ids at the start of this updater, then
+ * rejects the whole update when the resulting ids are not unique. A swap
+ * (A→B and B→A) is unique. Two entities landing on one id is not.
+ * The throw is not dev-mode-only: patchState writes nothing if an updater throws.
+ */
+function applyUpdates(
   draft: Draft,
-  id: EntityId,
+  targets: readonly EntityId[],
   changes: EntityChanges<any>,
   selectId: SelectEntityId<any>,
 ): void {
-  const entity = draft.entityMap[id];
-  if (!entity) {
-    return;
+  const plans = new Map<EntityId, PlannedMove>();
+  for (const id of targets) {
+    const entity = draft.entityMap[id];
+    if (!entity) {
+      continue;
+    }
+    const changesRecord =
+      typeof changes === 'function' ? changes(entity) : changes;
+    const updated = { ...entity, ...changesRecord };
+    if (shallowSame(entity, updated)) {
+      continue;
+    }
+    plans.set(id, { oldId: id, newId: selectId(updated), updated });
   }
-  const changesRecord =
-    typeof changes === 'function' ? changes(entity) : changes;
-  const updated = { ...entity, ...changesRecord };
-  if (shallowSame(entity, updated)) {
-    return;
-  }
-  const newId = selectId(updated);
-  if (newId === id) {
-    draft.entityMap[id] = updated;
-    draft.mapChanged = true;
+  if (plans.size === 0) {
     return;
   }
 
-  if (present(draft.entityMap, newId)) {
-    throw new Error(
-      `@ngrx-toolkit/core: TODO(withFlaggedEntities): moving id "${String(id)}" onto "${String(newId)}" is not specified because that id is already in the collection.`,
-    );
+  const claim = new Map<EntityId, EntityId>();
+  for (const oldId of draft.ids) {
+    const plan = plans.get(oldId);
+    const newId = plan?.newId ?? oldId;
+    const occupant = claim.get(newId);
+    if (occupant !== undefined) {
+      const occupantPlan = plans.get(occupant);
+      if (occupantPlan && occupantPlan.newId !== occupant) {
+        throw duplicateMoveError(occupant, occupantPlan.newId);
+      }
+      throw duplicateMoveError(oldId, newId);
+    }
+    claim.set(newId, oldId);
   }
 
-  warnIdChange(id, newId);
-  delete draft.entityMap[id];
-  draft.entityMap[newId] = updated;
+  const nextMap: EntityMap<any> = {};
+  const nextIds: EntityId[] = [];
+  let idsChanged = false;
+  for (const oldId of draft.ids) {
+    const plan = plans.get(oldId);
+    const newId = plan?.newId ?? oldId;
+    nextMap[newId] = plan?.updated ?? draft.entityMap[oldId];
+    nextIds.push(newId);
+    if (newId !== oldId) {
+      idsChanged = true;
+      warnIdChange(oldId, newId);
+      dropIdFromFlags(draft, oldId);
+    }
+  }
+  draft.entityMap = nextMap;
   draft.mapChanged = true;
-  draft.ids = draft.ids.map((current) => (current === id ? newId : current));
-  draft.idsChanged = true;
-  dropIdFromFlags(draft, id);
+  if (idsChanged) {
+    draft.ids = nextIds;
+    draft.idsChanged = true;
+  }
 }
 
 function resolveUpdateIds(
@@ -386,10 +427,12 @@ export function updateFlaggedEntitiesInState(
 ): Record<string, unknown> {
   const keys = getFlaggedEntityKeys(config);
   const draft = load(state, keys);
-  const selectId = selectIdOf(config);
-  for (const id of resolveUpdateIds(target, draft)) {
-    applyUpdate(draft, id, changes, selectId);
-  }
+  applyUpdates(
+    draft,
+    resolveUpdateIds(target, draft),
+    changes,
+    selectIdOf(config),
+  );
   return commit(draft, keys);
 }
 

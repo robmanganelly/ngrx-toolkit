@@ -14,12 +14,12 @@ Every write goes through a `patchState` updater, so removing or replacing entiti
 
 `flaggedEntityConfig` returns its argument. Pass that same object to the feature and, as the last argument, to every updater.
 
-| Field        | Required | Notes                                                                                  |
-| ------------ | -------- | -------------------------------------------------------------------------------------- |
-| `entity`     | yes      | `type<Entity>()`. A type carrier; `undefined` at runtime.                              |
-| `flags`      | yes      | Non-empty list of identifier names, inferred as a string-literal union.                |
-| `collection` | no       | Prefix for every member. Omit it for unprefixed names. `''` is rejected.               |
-| `selectId`   | no       | `(entity) => EntityId`. Required when the entity has no `id`. Defaults to `entity.id`. |
+| Field        | Required | Notes                                                                                                                                           |
+| ------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entity`     | yes      | `type<Entity>()`. A type carrier; `undefined` at runtime.                                                                                       |
+| `flags`      | yes      | Non-empty list of names matching `/^[a-z$][a-zA-Z0-9_$]*$/`, inferred as a string-literal union. A leading uppercase letter or `_` is rejected. |
+| `collection` | no       | Prefix for every member. Omit it for unprefixed names. `''` is rejected.                                                                        |
+| `selectId`   | no       | `(entity) => EntityId`. Required when the entity has no `id`. Defaults to `entity.id`.                                                          |
 
 ```typescript
 export type Todo = { key: string; title: string; done: boolean };
@@ -34,7 +34,7 @@ export const todoConfig = flaggedEntityConfig({
 export const TodoStore = signalStore({ providedIn: 'root' }, withFlaggedEntities(todoConfig));
 ```
 
-In dev mode, an empty flag list, a duplicate name, a name that is not an identifier, or an empty collection throws.
+In dev mode, an empty flag list, a duplicate name, a flag name outside `/^[a-z$][a-zA-Z0-9_$]*$/`, or an empty collection throws. A collection is not checked against that pattern: a leading `_` is a way to keep the collection private.
 
 ## Members
 
@@ -94,8 +94,9 @@ patchState(store, refreshAllFlaggedEntities(await api.getAll(), todoConfig), unf
 Updating is not a way to change an id.
 
 - With the default `selectId`, `changes` cannot contain `id`.
-- With a custom `selectId`, if `selectId(updated)` is a new id that is not already in the collection, the entity moves to that id, keeps its position in `flaggedIds`, and loses its flags. Dev mode logs a warning.
-- If that new id is already in the collection, the case is not specified and the updater throws. State from that `patchState` is left unchanged.
+- With a custom `selectId`, each updated entity moves when `selectId(updated)` differs from its current id. It keeps its position in `flaggedIds` and loses its flags. Dev mode logs a warning for each move.
+- The updater then checks the ids that would result from every move in that call. If any id is repeated, it throws `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "<old>" to id "<new>": that id is already in the collection.` This runs in production as well as dev mode. A throw cancels the whole `patchState`, including earlier updaters in the same call.
+- A swap of two ids in one `updateFlaggedEntities` call is allowed, because the ids are still unique afterwards. Both entities lose their flags.
 
 ### Flags
 

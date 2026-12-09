@@ -8,6 +8,19 @@ import {
 import { Prettify } from '../shared/prettify';
 
 /**
+ * A flag name starts with a lowercase letter or `$`, not with an uppercase
+ * letter or `_`. `F extends Uncapitalize<F>` rejects `Selected`.
+ * `F extends \`_${string}\`` rejects `_archived`.
+ */
+export type FlagName<F extends string> =
+  F extends Uncapitalize<F> ? (F extends `_${string}` ? never : F) : never;
+
+/** Checks each element of a flag tuple. Array members that are not names stay as they are. */
+export type EnforceFlagNames<F extends readonly string[]> = {
+  [K in keyof F]: F[K] extends string ? FlagName<F[K]> : F[K];
+};
+
+/**
  * Config object carried by {@link flaggedEntityConfig} and passed to
  * {@link withFlaggedEntities} and every updater.
  */
@@ -17,7 +30,7 @@ export type FlaggedEntityConfig<
   C extends string | undefined = undefined,
 > = {
   entity: E;
-  flags: readonly [F, ...F[]];
+  flags: readonly [FlagName<F>, ...FlagName<F>[]];
   collection?: C;
   selectId?: SelectEntityId<E>;
 };
