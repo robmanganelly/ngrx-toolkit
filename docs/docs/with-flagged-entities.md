@@ -6,7 +6,7 @@ title: withFlaggedEntities()
 import { withFlaggedEntities } from '@ngrx-toolkit/core';
 ```
 
-`withFlaggedEntities` adds an entity collection with boolean flags per entity, such as `selected` or `dirty`, to your store. Entities and flags are written through the same set of updaters, so flags always stay in sync with the collection: when an entity is removed, its flags are removed with it.
+`withFlaggedEntities` adds an entity collection with boolean flags per entity, such as `selected` or `dirty`, to your store. The flags live next to the entities, not on them, and are written through the same set of updaters, so they always stay in sync with the collection: when an entity is removed, its flags are removed with it.
 
 ## Basic Usage
 
@@ -36,9 +36,15 @@ Every updater takes the config as its last argument. That is how it knows the co
 
 ## Use Cases
 
-- Track **selection** in lists and tables
-- Mark entities with **unsaved changes**
-- Keep any other **per-entity state** next to the entity, like expanded, pinned, or archived
+The main use case is attaching UI state to entities without altering the entities themselves. A collection loaded from an API knows nothing about what the user has selected or edited. `withFlaggedEntities` keeps that state in flags of its own, so the entities stay exactly as the server sent them, and gives you updaters that keep entities and flags in sync.
+
+Typical flags built on that:
+
+- **Selection** in lists and tables
+- **Unsaved changes** on edited entities
+- Any other **per-entity UI state**, like expanded, pinned, or archived
+
+It also fits when a UI library drives the interaction but the store should stay the source of truth. TanStack Table, for example, manages row selection through its own handlers, which you can back with a flag. See [Table Selection](#table-selection).
 
 ## Configuration
 
@@ -302,6 +308,48 @@ const dirtyTodos = store
   .filter((id) => dirtyMap[id])
   .map((id) => dirtyMap[id]);
 ```
+
+## Table Selection
+
+Libraries like TanStack Table let you own their state: you pass the current value in and receive every change in a handler. Expose both from the store, and the selection lives in a flag:
+
+```typescript
+import { computed } from '@angular/core';
+import { patchState, signalStore, withComputed, withMethods } from '@ngrx/signals';
+import type { RowSelectionState } from '@tanstack/angular-table';
+import { flagEntities, unflagAllEntities, withFlaggedEntities } from '@ngrx-toolkit/core';
+
+export const TodoStore = signalStore(
+  { providedIn: 'root' },
+  withFlaggedEntities(todoConfig),
+  withComputed((store) => ({
+    rowSelection: computed<RowSelectionState>(() => Object.fromEntries(store.todoSelectedFlagIds().map((id) => [id, true]))),
+  })),
+  withMethods((store) => ({
+    setRowSelection(change: RowSelectionState | ((old: RowSelectionState) => RowSelectionState)) {
+      const selection = typeof change === 'function' ? change(store.rowSelection()) : change;
+      const ids = Object.keys(selection)
+        .filter((id) => selection[id])
+        .map(Number);
+      patchState(store, unflagAllEntities('selected', todoConfig), flagEntities('selected', ids, todoConfig));
+    },
+  })),
+);
+```
+
+The table reads the selection from the store and reports changes back to it:
+
+```typescript
+readonly table = injectTable(() => ({
+  // ...features and columns
+  data: this.store.todoFlaggedEntities(),
+  getRowId: (todo) => String(todo.id),
+  state: { rowSelection: this.store.rowSelection() },
+  onRowSelectionChange: (change) => this.store.setRowSelection(change),
+}));
+```
+
+TanStack Table identifies rows by string ids, so `setRowSelection()` converts them back to numbers before flagging (see [Pass ids as stored](#interop-and-notes)). The rest of your app keeps using `todoSelectedFlagIds()` and `todoSelectedFlagMap()`, and removing a todo deselects its row automatically.
 
 ## Interop and Notes
 
