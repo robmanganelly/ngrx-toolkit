@@ -1,58 +1,74 @@
 import { Signal } from '@angular/core';
 import { patchState, signalStore, type } from '@ngrx/signals';
-import { EntityId, EntityMap, removeEntity } from '@ngrx/signals/entities';
+import {
+  EntityId,
+  EntityMap,
+  removeEntity,
+  withEntities,
+} from '@ngrx/signals/entities';
 import { Assert, IsEqual } from '../test-utils/types';
 import { flaggedEntityConfig } from './config';
 import { addFlaggedEntity, updateFlaggedEntity } from './entity-updaters';
 import { flagEntities } from './flag-updaters';
-import { FlagOf, FlaggedEntityProps, FlaggedEntityState } from './models';
+import {
+  FlaggedEntityConfig,
+  FlaggedEntityProps,
+  FlaggedEntityState,
+  FlagOf,
+} from './models';
 import { withFlaggedEntities } from './with-flagged-entities';
 
-describe('withFlaggedEntities types', () => {
-  it('types unnamed and named members', () => {
-    type Todo = { id: number; title: string };
-    const unnamed = flaggedEntityConfig({
-      entity: type<Todo>(),
-      flags: ['selected', 'dirty'],
-    });
-    const named = flaggedEntityConfig({
-      entity: type<Todo>(),
-      flags: ['selected', 'dirty'],
-      collection: 'todo',
-    });
-    const UnnamedStore = signalStore(withFlaggedEntities(unnamed));
-    const NamedStore = signalStore(withFlaggedEntities(named));
-    const unnamedStore = new UnnamedStore();
-    const namedStore = new NamedStore();
+type Todo = { id: number; title: string };
+type Keyed = { key: string; title: string };
 
-    type _Flag = Assert<IsEqual<FlagOf<typeof unnamed>, 'selected' | 'dirty'>>;
-    type _UnnamedIds = Assert<
-      IsEqual<typeof unnamedStore.flaggedIds, Signal<EntityId[]>>
+const unnamed = flaggedEntityConfig({
+  entity: type<Todo>(),
+  flags: ['selected', 'dirty'],
+});
+const named = flaggedEntityConfig({
+  entity: type<Todo>(),
+  flags: ['selected', 'dirty'],
+  collection: 'todo',
+});
+const keyed = flaggedEntityConfig({
+  entity: type<Keyed>(),
+  flags: ['selected'],
+  selectId: (entity) => entity.key,
+});
+
+describe('withFlaggedEntities types', () => {
+  it('types the members of an unnamed collection', () => {
+    const store = new (signalStore(withFlaggedEntities(unnamed)))();
+
+    type _Flags = Assert<IsEqual<FlagOf<typeof unnamed>, 'selected' | 'dirty'>>;
+    type _EntityMap = Assert<
+      IsEqual<typeof store.flaggedEntityMap, Signal<EntityMap<Todo>>>
     >;
-    type _UnnamedMap = Assert<
-      IsEqual<typeof unnamedStore.flaggedEntityMap, Signal<EntityMap<Todo>>>
+    type _Ids = Assert<IsEqual<typeof store.flaggedIds, Signal<EntityId[]>>>;
+    type _Entities = Assert<
+      IsEqual<typeof store.flaggedEntities, Signal<Todo[]>>
     >;
-    type _UnnamedEntities = Assert<
-      IsEqual<typeof unnamedStore.flaggedEntities, Signal<Todo[]>>
+    type _FlagIds = Assert<
+      IsEqual<typeof store.selectedFlagIds, Signal<EntityId[]>>
     >;
-    type _UnnamedSelected = Assert<
-      IsEqual<typeof unnamedStore.selectedFlagIds, Signal<EntityId[]>>
+    type _FlagMap = Assert<
+      IsEqual<typeof store.dirtyFlagMap, Signal<EntityMap<Todo>>>
     >;
-    type _UnnamedSelectedMap = Assert<
-      IsEqual<typeof unnamedStore.selectedFlagMap, Signal<EntityMap<Todo>>>
+    type _Props = Assert<
+      IsEqual<
+        FlaggedEntityProps<typeof unnamed>,
+        {
+          flaggedEntities: Signal<Todo[]>;
+          selectedFlagMap: Signal<EntityMap<Todo>>;
+          dirtyFlagMap: Signal<EntityMap<Todo>>;
+        }
+      >
     >;
-    type _NamedIds = Assert<
-      IsEqual<typeof namedStore.todoFlaggedIds, Signal<EntityId[]>>
-    >;
-    type _NamedEntities = Assert<
-      IsEqual<typeof namedStore.todoFlaggedEntities, Signal<Todo[]>>
-    >;
-    type _NamedDirty = Assert<
-      IsEqual<typeof namedStore.todoDirtyFlagIds, Signal<EntityId[]>>
-    >;
-    type _NamedDirtyMap = Assert<
-      IsEqual<typeof namedStore.todoDirtyFlagMap, Signal<EntityMap<Todo>>>
-    >;
+
+    expect(store.flaggedIds()).toEqual([]);
+  });
+
+  it('types the members of a named collection', () => {
     type _State = Assert<
       IsEqual<
         FlaggedEntityState<typeof named>,
@@ -75,69 +91,110 @@ describe('withFlaggedEntities types', () => {
       >
     >;
 
-    expect(unnamedStore.flaggedIds()).toEqual([]);
-    expect(namedStore.todoFlaggedIds()).toEqual([]);
-  });
-
-  it('rejects an undeclared flag, another collection, id changes, a missing selectId, and stock removeEntity', () => {
-    type Todo = { id: number; title: string };
-    type Keyed = { key: string };
-    const todos = flaggedEntityConfig({
-      entity: type<Todo>(),
-      flags: ['selected'],
-      collection: 'todo',
-    });
-    const users = flaggedEntityConfig({
-      entity: type<Todo>(),
-      flags: ['selected'],
-      collection: 'user',
-    });
-    const Store = signalStore(
-      { protectedState: false },
-      withFlaggedEntities(todos),
-    );
-    const store = new Store();
-
-    // Type-checked only. Calling these would use the wrong collection at runtime.
-    function negativeTypes(): void {
-      // @ts-expect-error 'bogus' is not a declared flag
-      flagEntities('bogus', 1, todos);
-
-      // @ts-expect-error user config is a different collection
-      patchState(store, addFlaggedEntity({ id: 1, title: 'a' }, users));
-
-      // @ts-expect-error default selectId cannot change id
-      updateFlaggedEntity({ id: 1, changes: { id: 2 } }, todos);
-
-      // @ts-expect-error entity has no id and selectId is missing
-      flaggedEntityConfig({
-        entity: type<Keyed>(),
-        flags: ['selected'],
-      });
-
-      // @ts-expect-error stock removeEntity does not target flagged state keys
-      patchState(store, removeEntity(1));
-    }
-
-    expect(negativeTypes).toEqual(expect.any(Function));
+    const store = new (signalStore(withFlaggedEntities(named)))();
     expect(store.todoFlaggedIds()).toEqual([]);
   });
 
-  it('rejects a leading uppercase or leading underscore flag name', () => {
-    function rejectFlagNames(): void {
-      // @ts-expect-error leading uppercase is not a flag name
+  it('types a config built with the FlaggedEntityConfig type', () => {
+    const config: FlaggedEntityConfig<Todo, 'archived', 'item'> = {
+      entity: type<Todo>(),
+      flags: ['archived'],
+      collection: 'item',
+    };
+
+    type _State = Assert<
+      IsEqual<
+        FlaggedEntityState<typeof config>,
+        {
+          itemFlaggedEntityMap: EntityMap<Todo>;
+          itemFlaggedIds: EntityId[];
+          itemArchivedFlagIds: EntityId[];
+        }
+      >
+    >;
+
+    const store = new (signalStore(withFlaggedEntities(config)))();
+    expect(store.itemArchivedFlagIds()).toEqual([]);
+  });
+
+  it('keeps withEntities members next to a flagged collection of the same name', () => {
+    const store = new (signalStore(
+      withEntities({ entity: type<Todo>(), collection: 'todo' }),
+      withFlaggedEntities(named),
+    ))();
+
+    type _Ids = Assert<IsEqual<typeof store.todoIds, Signal<EntityId[]>>>;
+    type _FlaggedIds = Assert<
+      IsEqual<typeof store.todoFlaggedIds, Signal<EntityId[]>>
+    >;
+
+    expect(store.todoIds()).toEqual([]);
+  });
+
+  it('accepts flag names that start with a lowercase letter or $', () => {
+    const config = flaggedEntityConfig({
+      entity: type<Todo>(),
+      flags: ['selected', '$pending', 'to$do', 'is_dirty'],
+    });
+
+    type _Flags = Assert<
+      IsEqual<
+        FlagOf<typeof config>,
+        'selected' | '$pending' | 'to$do' | 'is_dirty'
+      >
+    >;
+
+    expect(config.flags).toHaveLength(4);
+  });
+
+  it('allows an id change with a custom selectId', () => {
+    const updater = updateFlaggedEntity(
+      { id: 'a', changes: { key: 'b' } },
+      keyed,
+    );
+
+    expect(updater).toEqual(expect.any(Function));
+  });
+
+  it('rejects invalid configs and updaters', () => {
+    const store = new (signalStore(
+      { protectedState: false },
+      withFlaggedEntities(named),
+    ))();
+
+    // Type-checked only.
+    function negativeCases(): void {
+      // @ts-expect-error 'archived' is not a declared flag
+      flagEntities('archived', 1, named);
+
+      // @ts-expect-error the default selectId cannot change `id`
+      updateFlaggedEntity({ id: 1, changes: { id: 2 } }, named);
+
+      // @ts-expect-error the unnamed config targets other state keys
+      patchState(store, addFlaggedEntity({ id: 1, title: 'a' }, unnamed));
+
+      // @ts-expect-error stock updaters target `entityMap` and `ids`
+      patchState(store, removeEntity(1));
+
+      // @ts-expect-error the store has no index signature
+      store.todoIds();
+
       flaggedEntityConfig({
-        entity: type<{ id: number }>(),
+        entity: type<Todo>(),
+        // @ts-expect-error a leading uppercase letter is not a flag name
         flags: ['Selected'],
       });
 
-      // @ts-expect-error leading underscore is not a flag name
       flaggedEntityConfig({
-        entity: type<{ id: number }>(),
+        entity: type<Todo>(),
+        // @ts-expect-error a leading _ is not a flag name
         flags: ['_archived'],
       });
+
+      // @ts-expect-error an entity without `id` needs selectId
+      flaggedEntityConfig({ entity: type<Keyed>(), flags: ['selected'] });
     }
 
-    expect(rejectFlagNames).toEqual(expect.any(Function));
+    expect(negativeCases).toEqual(expect.any(Function));
   });
 });

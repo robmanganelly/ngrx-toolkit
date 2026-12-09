@@ -1,55 +1,86 @@
-import { isDevMode } from '@angular/core';
 import { EntityId, SelectEntityId } from '@ngrx/signals/entities';
-import { getFlaggedEntityKeys } from './keys';
-import { EnforceFlagNames, FlaggedEntityConfigConstraint } from './models';
+import { isDevMode } from '../immutable-state/is-dev-mode';
+import { ValidFlagNames } from './models';
 
-/** Leading lowercase or `$`. `_` is allowed only after the first character. */
+/** Leading lowercase letter or `$`. `_` is allowed after the first character. */
 const FLAG_NAME = /^[a-z$][a-zA-Z0-9_$]*$/;
 
-export function flaggedEntityConfig<
-  E extends { id: EntityId },
-  const F extends readonly [string, ...string[]],
->(config: { entity: E; flags: F & EnforceFlagNames<F> }): typeof config;
-export function flaggedEntityConfig<
-  E,
-  const F extends readonly [string, ...string[]],
->(config: {
-  entity: E;
-  flags: F & EnforceFlagNames<F>;
-  selectId: SelectEntityId<NoInfer<E>>;
-}): typeof config;
-export function flaggedEntityConfig<
-  E extends { id: EntityId },
-  const F extends readonly [string, ...string[]],
-  const C extends string,
->(config: {
-  entity: E;
-  flags: F & EnforceFlagNames<F>;
-  collection: C;
-}): typeof config;
-export function flaggedEntityConfig<
-  E,
-  const F extends readonly [string, ...string[]],
-  const C extends string,
->(config: {
-  entity: E;
-  flags: F & EnforceFlagNames<F>;
-  collection: C;
-  selectId: SelectEntityId<NoInfer<E>>;
-}): typeof config;
 /**
- * Carries the entity type, flag names, optional collection, and optional
- * `selectId` for {@link withFlaggedEntities} and the flagged-entity updaters.
- * Returns the same object.
+ * @experimental
+ * @description
+ *
+ * Creates the config of a flagged entity collection and ensures strong typing.
+ * Declares the entity type, the flag names, an optional collection name, and
+ * an optional id selector. Pass the same object to {@link withFlaggedEntities}
+ * and, as the last argument, to every flagged-entity updater.
+ *
+ * Flag names start with a lowercase letter or `$`.
+ *
+ * @usageNotes
+ *
+ * ```ts
+ * type Todo = { key: string; title: string; done: boolean };
+ *
+ * const todoConfig = flaggedEntityConfig({
+ *   entity: type<Todo>(),
+ *   flags: ['selected', 'dirty'],
+ *   collection: 'todo',
+ *   selectId: (todo) => todo.key,
+ * });
+ *
+ * export const TodoStore = signalStore(withFlaggedEntities(todoConfig));
+ * ```
  */
 export function flaggedEntityConfig<
-  Config extends FlaggedEntityConfigConstraint,
+  Entity extends { id: EntityId },
+  const Flags extends readonly [string, ...string[]],
+>(config: {
+  entity: Entity;
+  flags: Flags & ValidFlagNames<Flags>;
+}): { entity: Entity; flags: Flags };
+export function flaggedEntityConfig<
+  Entity,
+  const Flags extends readonly [string, ...string[]],
+>(config: {
+  entity: Entity;
+  flags: Flags & ValidFlagNames<Flags>;
+  selectId: SelectEntityId<NoInfer<Entity>>;
+}): { entity: Entity; flags: Flags; selectId: SelectEntityId<Entity> };
+export function flaggedEntityConfig<
+  Entity extends { id: EntityId },
+  const Flags extends readonly [string, ...string[]],
+  const Collection extends string,
+>(config: {
+  entity: Entity;
+  flags: Flags & ValidFlagNames<Flags>;
+  collection: Collection;
+}): { entity: Entity; flags: Flags; collection: Collection };
+export function flaggedEntityConfig<
+  Entity,
+  const Flags extends readonly [string, ...string[]],
+  const Collection extends string,
+>(config: {
+  entity: Entity;
+  flags: Flags & ValidFlagNames<Flags>;
+  collection: Collection;
+  selectId: SelectEntityId<NoInfer<Entity>>;
+}): {
+  entity: Entity;
+  flags: Flags;
+  collection: Collection;
+  selectId: SelectEntityId<Entity>;
+};
+export function flaggedEntityConfig<
+  Config extends { flags: readonly string[]; collection?: string },
 >(config: Config): Config {
   assertFlaggedEntityConfig(config);
   return config;
 }
 
-/** Dev-mode checks for `flaggedEntityConfig` and hand-built configs. */
+/**
+ * Dev-mode checks shared by {@link flaggedEntityConfig} and
+ * {@link withFlaggedEntities}, which also receives configs built by hand.
+ */
 export function assertFlaggedEntityConfig(config: {
   flags: readonly string[];
   collection?: string;
@@ -58,48 +89,30 @@ export function assertFlaggedEntityConfig(config: {
     return;
   }
 
-  const flags = config.flags;
-  if (!flags || flags.length === 0) {
+  if (config.flags.length === 0) {
     throw new Error(
       '@ngrx-toolkit/core: withFlaggedEntities `flags` must contain at least one flag name.',
     );
   }
 
-  const seen = new Set<string>();
-  for (const flag of flags) {
+  const flags = new Set<string>();
+  for (const flag of config.flags) {
     if (!FLAG_NAME.test(flag)) {
       throw new Error(
         `@ngrx-toolkit/core: withFlaggedEntities flag name "${flag}" is not a valid identifier.`,
       );
     }
-    if (seen.has(flag)) {
+    if (flags.has(flag)) {
       throw new Error(
         `@ngrx-toolkit/core: withFlaggedEntities duplicate flag name "${flag}".`,
       );
     }
-    seen.add(flag);
+    flags.add(flag);
   }
 
-  if (config.collection !== undefined && config.collection.length === 0) {
+  if (config.collection === '') {
     throw new Error(
       '@ngrx-toolkit/core: withFlaggedEntities `collection` must be a non-empty string.',
     );
-  }
-
-  const keys = getFlaggedEntityKeys(config);
-  const members = new Set<string>([
-    keys.entityMapKey,
-    keys.idsKey,
-    keys.entitiesKey,
-  ]);
-  for (const flag of keys.flags) {
-    for (const member of [flag.idsKey, flag.mapKey]) {
-      if (members.has(member)) {
-        throw new Error(
-          `@ngrx-toolkit/core: withFlaggedEntities flag names produce the same member "${member}".`,
-        );
-      }
-      members.add(member);
-    }
   }
 }

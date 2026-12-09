@@ -1,7 +1,8 @@
-import { effect } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { patchState, signalStore, type } from '@ngrx/signals';
-import { EntityId } from '@ngrx/signals/entities';
+import { Signal } from '@angular/core';
+import { getState, patchState, signalStore, type } from '@ngrx/signals';
+import { EntityId, EntityMap, SelectEntityId } from '@ngrx/signals/entities';
+import * as devMode from '../immutable-state/is-dev-mode';
+import { capitalize } from '../with-data-service';
 import { flaggedEntityConfig } from './config';
 import {
   addFlaggedEntities,
@@ -26,370 +27,390 @@ import { withFlaggedEntities } from './with-flagged-entities';
 
 type Item = { id: number; title: string };
 type Keyed = { key: string; title: string };
-
-type Harness = {
-  entity: (n: number, title?: string) => Item | Keyed;
-  idOf: (entity: Item | Keyed) => EntityId;
-  ids: () => EntityId[];
-  entities: () => Array<Item | Keyed>;
-  map: () => Record<EntityId, Item | Keyed>;
-  selected: () => EntityId[];
-  dirty: () => EntityId[];
-  selectedMap: () => Record<EntityId, Item | Keyed>;
-  patch: (...updaters: unknown[]) => void;
-  config: ReturnType<typeof flaggedEntityConfig>;
+type TestEntity = { title: string; id?: number; key?: string };
+type TestConfig = {
+  entity: TestEntity;
+  flags: readonly ['selected', 'dirty'];
+  collection?: string;
+  selectId?: SelectEntityId<never>;
 };
 
-function unnamed(): Harness {
-  const config = flaggedEntityConfig({
-    entity: type<Item>(),
-    flags: ['selected', 'dirty'],
-  });
-  const Store = signalStore(
-    { protectedState: false },
-    withFlaggedEntities(config),
-  );
-  const store = new Store();
-  return {
-    entity: (id, title = `t${id}`) => ({ id, title }),
-    idOf: (entity) => (entity as Item).id,
-    ids: () => store.flaggedIds(),
-    entities: () => store.flaggedEntities(),
-    map: () => store.flaggedEntityMap(),
-    selected: () => store.selectedFlagIds(),
-    dirty: () => store.dirtyFlagIds(),
-    selectedMap: () => store.selectedFlagMap(),
-    patch: (...updaters) => patchState(store, ...(updaters as [])),
-    config,
-  };
-}
+const variants: [string, TestConfig, (n: number) => EntityId][] = [
+  [
+    'unnamed, default selectId',
+    flaggedEntityConfig({ entity: type<Item>(), flags: ['selected', 'dirty'] }),
+    (n) => n,
+  ],
+  [
+    'named, default selectId',
+    flaggedEntityConfig({
+      entity: type<Item>(),
+      flags: ['selected', 'dirty'],
+      collection: 'todo',
+    }),
+    (n) => n,
+  ],
+  [
+    'unnamed, custom selectId',
+    flaggedEntityConfig({
+      entity: type<Keyed>(),
+      flags: ['selected', 'dirty'],
+      selectId: (entity) => entity.key,
+    }),
+    (n) => `k${n}`,
+  ],
+  [
+    'named, custom selectId',
+    flaggedEntityConfig({
+      entity: type<Keyed>(),
+      flags: ['selected', 'dirty'],
+      collection: 'todo',
+      selectId: (entity) => entity.key,
+    }),
+    (n) => `k${n}`,
+  ],
+];
 
-function named(): Harness {
-  const config = flaggedEntityConfig({
-    entity: type<Item>(),
-    flags: ['selected', 'dirty'],
-    collection: 'todo',
-  });
-  const Store = signalStore(
-    { protectedState: false },
-    withFlaggedEntities(config),
-  );
-  const store = new Store();
-  return {
-    entity: (id, title = `t${id}`) => ({ id, title }),
-    idOf: (entity) => (entity as Item).id,
-    ids: () => store.todoFlaggedIds(),
-    entities: () => store.todoFlaggedEntities(),
-    map: () => store.todoFlaggedEntityMap(),
-    selected: () => store.todoSelectedFlagIds(),
-    dirty: () => store.todoDirtyFlagIds(),
-    selectedMap: () => store.todoSelectedFlagMap(),
-    patch: (...updaters) => patchState(store, ...(updaters as [])),
-    config,
-  };
-}
+describe.each(variants)('entity updaters (%s)', (_, config, idOf) => {
+  const key = (name: string) =>
+    config.collection === undefined
+      ? name
+      : `${config.collection}${capitalize(name)}`;
+  const entity = (n: number, title = `t${n}`): TestEntity =>
+    config.selectId ? { key: idOf(n) as string, title } : { id: n, title };
 
-function customSelectId(): Harness {
-  const config = flaggedEntityConfig({
-    entity: type<Keyed>(),
-    flags: ['selected', 'dirty'],
-    selectId: (entity) => entity.key,
-  });
-  const Store = signalStore(
-    { protectedState: false },
-    withFlaggedEntities(config),
-  );
-  const store = new Store();
-  return {
-    entity: (n, title = `t${n}`) => ({ key: String(n), title }),
-    idOf: (entity) => (entity as Keyed).key,
-    ids: () => store.flaggedIds(),
-    entities: () => store.flaggedEntities(),
-    map: () => store.flaggedEntityMap(),
-    selected: () => store.selectedFlagIds(),
-    dirty: () => store.dirtyFlagIds(),
-    selectedMap: () => store.selectedFlagMap(),
-    patch: (...updaters) => patchState(store, ...(updaters as [])),
-    config,
-  };
-}
-
-function namedCustomSelectId(): Harness {
-  const config = flaggedEntityConfig({
-    entity: type<Keyed>(),
-    flags: ['selected', 'dirty'],
-    collection: 'todo',
-    selectId: (entity) => entity.key,
-  });
-  const Store = signalStore(
-    { protectedState: false },
-    withFlaggedEntities(config),
-  );
-  const store = new Store();
-  return {
-    entity: (n, title = `t${n}`) => ({ key: String(n), title }),
-    idOf: (entity) => (entity as Keyed).key,
-    ids: () => store.todoFlaggedIds(),
-    entities: () => store.todoFlaggedEntities(),
-    map: () => store.todoFlaggedEntityMap(),
-    selected: () => store.todoSelectedFlagIds(),
-    dirty: () => store.todoDirtyFlagIds(),
-    selectedMap: () => store.todoSelectedFlagMap(),
-    patch: (...updaters) => patchState(store, ...(updaters as [])),
-    config,
-  };
-}
-
-describe.each([
-  ['unnamed default selectId', unnamed],
-  ['named default selectId', named],
-  ['unnamed custom selectId', customSelectId],
-  ['named custom selectId', namedCustomSelectId],
-])('entity updaters (%s)', (_label, make) => {
-  function seed(h: Harness, ...ns: number[]) {
-    h.patch(
+  function setup(...seed: number[]) {
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(config),
+    );
+    const store = new Store();
+    patchState(
+      store,
       addFlaggedEntities(
-        ns.map((n) => h.entity(n)),
-        h.config,
+        seed.map((n) => entity(n)),
+        config,
       ),
     );
+    const state = () => getState(store) as Record<string, unknown>;
+    const signals = store as unknown as Record<string, Signal<unknown>>;
+    return {
+      store,
+      state,
+      ids: () => state()[key('flaggedIds')] as EntityId[],
+      entityMap: () =>
+        state()[key('flaggedEntityMap')] as EntityMap<TestEntity>,
+      entities: () => signals[key('flaggedEntities')]() as TestEntity[],
+      selectedIds: () => state()[key('selectedFlagIds')] as EntityId[],
+      dirtyIds: () => state()[key('dirtyFlagIds')] as EntityId[],
+      selectedMap: () =>
+        signals[key('selectedFlagMap')]() as EntityMap<TestEntity>,
+    };
   }
 
-  it('appends, skips existing ids and repeats, and leaves new entities unflagged', () => {
-    const h = make();
-    const first = h.entity(1);
-    const second = h.entity(2);
-    h.patch(addFlaggedEntities([first, second, first], h.config));
-    h.patch(addFlaggedEntity(second, h.config));
+  describe('add and prepend', () => {
+    it('appends, skips existing ids and repeats, and starts unflagged', () => {
+      const { store, ids, entities, selectedIds } = setup(1);
+      const first = entity(2);
 
-    expect(h.ids()).toEqual([h.idOf(first), h.idOf(second)]);
-    expect(h.entities()).toEqual([first, second]);
-    expect(h.selected()).toEqual([]);
-    expect(h.dirty()).toEqual([]);
+      patchState(
+        store,
+        addFlaggedEntities([first, entity(3), entity(2, 'repeat')], config),
+        addFlaggedEntity(entity(1, 'existing'), config),
+      );
+
+      expect(ids()).toEqual([idOf(1), idOf(2), idOf(3)]);
+      expect(entities()[1]).toBe(first);
+      expect(entities()[0].title).toBe('t1');
+      expect(selectedIds()).toEqual([]);
+    });
+
+    it('prepends in input order and skips existing ids and repeats', () => {
+      const { store, ids } = setup(1);
+
+      patchState(
+        store,
+        prependFlaggedEntities(
+          [entity(2), entity(3), entity(2), entity(1)],
+          config,
+        ),
+        prependFlaggedEntity(entity(4), config),
+        prependFlaggedEntity(entity(3), config),
+      );
+
+      expect(ids()).toEqual([idOf(4), idOf(2), idOf(3), idOf(1)]);
+    });
   });
 
-  it('prepends in input order and skips existing ids and repeats', () => {
-    const h = make();
-    seed(h, 1);
-    h.patch(
-      prependFlaggedEntities(
-        [h.entity(2), h.entity(3), h.entity(2), h.entity(1)],
-        h.config,
-      ),
-    );
-    h.patch(prependFlaggedEntity(h.entity(3), h.config));
+  describe('set and upsert', () => {
+    it('replaces in place, keeps flags, and lets the last repeat win', () => {
+      const { store, ids, entityMap, selectedIds } = setup(1, 2);
+      patchState(store, flagEntities('selected', idOf(1), config));
+      const last = entity(1, 'last');
 
-    expect(h.ids()).toEqual([
-      h.idOf(h.entity(2)),
-      h.idOf(h.entity(3)),
-      h.idOf(h.entity(1)),
-    ]);
+      patchState(
+        store,
+        setFlaggedEntities([entity(1, 'first'), last, entity(3)], config),
+        setFlaggedEntity(entity(4), config),
+      );
+
+      expect(ids()).toEqual([idOf(1), idOf(2), idOf(3), idOf(4)]);
+      expect(entityMap()[idOf(1)]).toBe(last);
+      expect(selectedIds()).toEqual([idOf(1)]);
+    });
+
+    it('shallow-merges, keeps flags, and appends new entities', () => {
+      const { store, ids, entityMap, selectedIds } = setup(1);
+      patchState(store, flagEntities('selected', idOf(1), config));
+
+      patchState(
+        store,
+        upsertFlaggedEntities([{ ...entity(1), title: 'merged' }], config),
+        upsertFlaggedEntity(entity(2), config),
+      );
+
+      expect(entityMap()[idOf(1)]).toEqual(entity(1, 'merged'));
+      expect(ids()).toEqual([idOf(1), idOf(2)]);
+      expect(selectedIds()).toEqual([idOf(1)]);
+    });
   });
 
-  it('replaces in place and keeps flags, with the last repeat winning', () => {
-    const h = make();
-    seed(h, 1);
-    h.patch(flagEntities('selected', h.idOf(h.entity(1)), h.config));
-    const replaced = h.entity(1, 'replaced');
-    const later = h.entity(1, 'later');
-    h.patch(setFlaggedEntities([replaced, later, h.entity(2)], h.config));
-    h.patch(setFlaggedEntity(h.entity(2, 'two'), h.config));
+  describe('setAll and refreshAll', () => {
+    it('setAll replaces the collection and clears every flag', () => {
+      const { store, ids, entityMap, selectedIds, dirtyIds } = setup(1, 2);
+      patchState(
+        store,
+        flagEntities('selected', idOf(2), config),
+        flagEntities('dirty', idOf(1), config),
+      );
 
-    expect(h.ids()).toEqual([h.idOf(h.entity(1)), h.idOf(h.entity(2))]);
-    expect(h.map()[h.idOf(h.entity(1))]).toEqual(later);
-    expect(h.selected()).toEqual([h.idOf(h.entity(1))]);
-    expect(h.map()[h.idOf(h.entity(2))]).toEqual(h.entity(2, 'two'));
+      patchState(
+        store,
+        setAllFlaggedEntities(
+          [entity(2, 'old'), entity(3), entity(2, 'new')],
+          config,
+        ),
+      );
+
+      expect(ids()).toEqual([idOf(2), idOf(3)]);
+      expect(entityMap()[idOf(2)].title).toBe('new');
+      expect(selectedIds()).toEqual([]);
+      expect(dirtyIds()).toEqual([]);
+    });
+
+    it('refreshAll keeps flags for ids that remain and drops the rest', () => {
+      const { store, ids, entityMap, selectedIds, dirtyIds } = setup(1, 2);
+      patchState(
+        store,
+        flagEntities('selected', [idOf(1), idOf(2)], config),
+        flagEntities('dirty', idOf(1), config),
+      );
+
+      patchState(
+        store,
+        refreshAllFlaggedEntities([entity(2, 'reloaded'), entity(3)], config),
+      );
+
+      expect(ids()).toEqual([idOf(2), idOf(3)]);
+      expect(entityMap()[idOf(2)].title).toBe('reloaded');
+      expect(selectedIds()).toEqual([idOf(2)]);
+      expect(dirtyIds()).toEqual([]);
+    });
   });
 
-  it('setAll replaces the collection, lets the last repeat win, and clears flags', () => {
-    const h = make();
-    seed(h, 1, 2);
-    h.patch(flagEntities('dirty', h.idOf(h.entity(1)), h.config));
-    h.patch(
-      setAllFlaggedEntities(
-        [h.entity(2, 'old'), h.entity(3), h.entity(2, 'new')],
-        h.config,
-      ),
-    );
+  describe('update', () => {
+    it('updates by id, ids, predicate, and all, and keeps flags', () => {
+      const { store, entities, dirtyIds } = setup(1, 2, 3);
+      patchState(store, flagEntities('dirty', idOf(1), config));
 
-    expect(h.ids()).toEqual([h.idOf(h.entity(2)), h.idOf(h.entity(3))]);
-    expect(h.map()[h.idOf(h.entity(2))]).toEqual(h.entity(2, 'new'));
-    expect(h.dirty()).toEqual([]);
-    expect(h.selected()).toEqual([]);
+      patchState(
+        store,
+        updateFlaggedEntity({ id: idOf(1), changes: { title: 'a' } }, config),
+        updateFlaggedEntities(
+          { ids: [idOf(2), idOf(9)], changes: { title: 'b' } },
+          config,
+        ),
+        updateFlaggedEntities(
+          {
+            predicate: (todo) => todo.title === 't3',
+            changes: (todo) => ({ title: `${todo.title}!` }),
+          },
+          config,
+        ),
+      );
+
+      expect(entities().map((todo) => todo.title)).toEqual(['a', 'b', 't3!']);
+
+      patchState(store, updateAllFlaggedEntities({ title: 'all' }, config));
+
+      expect(entities().map((todo) => todo.title)).toEqual([
+        'all',
+        'all',
+        'all',
+      ]);
+      expect(dirtyIds()).toEqual([idOf(1)]);
+    });
+
+    it('applies changes once for a repeated id', () => {
+      const { store, entityMap } = setup(1);
+
+      patchState(
+        store,
+        updateFlaggedEntities(
+          {
+            ids: [idOf(1), idOf(1)],
+            changes: (todo) => ({ title: `${todo.title}!` }),
+          },
+          config,
+        ),
+      );
+
+      expect(entityMap()[idOf(1)].title).toBe('t1!');
+    });
+
+    it('shows the updated entity in the flag map', () => {
+      const { store, selectedMap } = setup(1);
+      patchState(store, flagEntities('selected', idOf(1), config));
+
+      patchState(
+        store,
+        updateFlaggedEntity(
+          { id: idOf(1), changes: { title: 'fresh' } },
+          config,
+        ),
+      );
+
+      expect(selectedMap()[idOf(1)].title).toBe('fresh');
+    });
   });
 
-  it('refreshAll keeps flags for ids that remain and drops the rest', () => {
-    const h = make();
-    seed(h, 1, 2);
-    h.patch(
-      flagEntities(
-        'selected',
-        [h.idOf(h.entity(1)), h.idOf(h.entity(2))],
-        h.config,
-      ),
-    );
-    h.patch(
-      refreshAllFlaggedEntities(
-        [h.entity(2, 'reloaded'), h.entity(2, 'last'), h.entity(3)],
-        h.config,
-      ),
-    );
+  describe('remove', () => {
+    it('removes by id, ids, and predicate, and clears their flags', () => {
+      const { store, ids, entityMap, selectedIds, dirtyIds } = setup(
+        1,
+        2,
+        3,
+        4,
+      );
+      patchState(
+        store,
+        flagEntities('selected', [idOf(1), idOf(2), idOf(3)], config),
+        flagEntities('dirty', idOf(4), config),
+      );
 
-    expect(h.ids()).toEqual([h.idOf(h.entity(2)), h.idOf(h.entity(3))]);
-    expect(h.map()[h.idOf(h.entity(2))]).toEqual(h.entity(2, 'last'));
-    expect(h.selected()).toEqual([h.idOf(h.entity(2))]);
+      patchState(
+        store,
+        removeFlaggedEntity(idOf(2), config),
+        removeFlaggedEntities([idOf(3), idOf(9)], config),
+        removeFlaggedEntities((todo) => todo.title === 't4', config),
+      );
+
+      expect(ids()).toEqual([idOf(1)]);
+      expect(Object.keys(entityMap())).toEqual([String(idOf(1))]);
+      expect(selectedIds()).toEqual([idOf(1)]);
+      expect(dirtyIds()).toEqual([]);
+    });
+
+    it('removes every entity and every flag', () => {
+      const { store, ids, entityMap, selectedIds } = setup(1, 2);
+      patchState(store, flagEntities('selected', idOf(1), config));
+
+      patchState(store, removeAllFlaggedEntities(config));
+
+      expect(ids()).toEqual([]);
+      expect(entityMap()).toEqual({});
+      expect(selectedIds()).toEqual([]);
+    });
   });
 
-  it('upserts by shallow merge and keeps flags', () => {
-    const h = make();
-    seed(h, 1);
-    h.patch(flagEntities('selected', h.idOf(h.entity(1)), h.config));
-    h.patch(
-      upsertFlaggedEntities(
-        [h.entity(1, 'merged'), { ...h.entity(2), title: 'two' }],
-        h.config,
-      ),
-    );
-    h.patch(upsertFlaggedEntity(h.entity(2, 'two-b'), h.config));
+  describe('writes', () => {
+    it('returns {} when nothing changes', () => {
+      const { store, state, entityMap } = setup(1, 2);
+      patchState(store, flagEntities('selected', idOf(1), config));
+      const existing = entityMap()[idOf(1)];
+      const current = state();
 
-    expect(h.map()[h.idOf(h.entity(1))].title).toBe('merged');
-    expect(h.selected()).toEqual([h.idOf(h.entity(1))]);
-    expect(h.map()[h.idOf(h.entity(2))].title).toBe('two-b');
-    expect(h.ids()).toEqual([h.idOf(h.entity(1)), h.idOf(h.entity(2))]);
-  });
+      for (const updater of [
+        addFlaggedEntity(entity(1, 'ignored'), config),
+        prependFlaggedEntities([entity(2)], config),
+        setFlaggedEntity(existing, config),
+        upsertFlaggedEntity({ ...existing }, config),
+        refreshAllFlaggedEntities([existing, entityMap()[idOf(2)]], config),
+        updateFlaggedEntity({ id: idOf(1), changes: { title: 't1' } }, config),
+        updateFlaggedEntity({ id: idOf(9), changes: { title: 'x' } }, config),
+        updateAllFlaggedEntities((todo) => ({ title: todo.title }), config),
+        removeFlaggedEntity(idOf(9), config),
+        removeFlaggedEntities(() => false, config),
+      ]) {
+        expect(updater(current as never)).toEqual({});
+      }
+      expect(
+        removeAllFlaggedEntities(config)(setup().state() as never),
+      ).toEqual({});
+    });
 
-  it('updates matches and keeps flags, and no-ops when the id is absent', () => {
-    const h = make();
-    seed(h, 1, 2);
-    h.patch(flagEntities('dirty', h.idOf(h.entity(1)), h.config));
-    h.patch(
-      updateFlaggedEntity(
-        { id: h.idOf(h.entity(1)), changes: { title: 'edited' } },
-        h.config,
-      ),
-    );
-    h.patch(
-      updateFlaggedEntities(
-        {
-          ids: [h.idOf(h.entity(2)), h.idOf(h.entity(9))],
-          changes: { title: 'bulk' },
-        },
-        h.config,
-      ),
-    );
-    h.patch(
-      updateFlaggedEntities(
-        {
-          predicate: (entity) => entity.title === 'bulk',
-          changes: (entity) => ({ title: `${entity.title}!` }),
-        },
-        h.config,
-      ),
-    );
-    h.patch(updateAllFlaggedEntities({ title: 'all' }, h.config));
-    h.patch(
-      updateFlaggedEntity(
-        { id: h.idOf(h.entity(9)), changes: { title: 'missing' } },
-        h.config,
-      ),
-    );
+    it('returns only the slices that change', () => {
+      const { store, state, entityMap } = setup(1, 2);
+      patchState(
+        store,
+        flagEntities('selected', idOf(1), config),
+        flagEntities('dirty', idOf(2), config),
+      );
+      const current = state() as never;
 
-    expect(h.entities().map((entity) => entity.title)).toEqual(['all', 'all']);
-    expect(h.dirty()).toEqual([h.idOf(h.entity(1))]);
-    expect(h.selectedMap()[h.idOf(h.entity(1))]).toBeUndefined();
-  });
+      expect(
+        Object.keys(
+          updateFlaggedEntity(
+            { id: idOf(1), changes: { title: 'x' } },
+            config,
+          )(current),
+        ),
+      ).toEqual([key('flaggedEntityMap')]);
+      expect(
+        Object.keys(removeFlaggedEntity(idOf(1), config)(current)).sort(),
+      ).toEqual(
+        [
+          key('flaggedEntityMap'),
+          key('flaggedIds'),
+          key('selectedFlagIds'),
+        ].sort(),
+      );
+      expect(
+        Object.keys(
+          setAllFlaggedEntities(
+            [entityMap()[idOf(1)], entityMap()[idOf(2)]],
+            config,
+          )(current),
+        ).sort(),
+      ).toEqual([key('dirtyFlagIds'), key('selectedFlagIds')].sort());
+    });
 
-  it('shows the latest entity in the flag map after an update', () => {
-    const h = make();
-    seed(h, 1);
-    h.patch(flagEntities('selected', h.idOf(h.entity(1)), h.config));
-    h.patch(
-      updateFlaggedEntity(
-        { id: h.idOf(h.entity(1)), changes: { title: 'fresh' } },
-        h.config,
-      ),
-    );
+    it('does not mutate the previous state', () => {
+      const { store, state } = setup(1, 2);
+      patchState(store, flagEntities('selected', [idOf(1), idOf(2)], config));
+      const before = state();
+      const snapshot = structuredClone(before);
 
-    expect(h.selectedMap()[h.idOf(h.entity(1))].title).toBe('fresh');
-  });
+      patchState(
+        store,
+        addFlaggedEntity(entity(3), config),
+        updateFlaggedEntity({ id: idOf(1), changes: { title: 'x' } }, config),
+        removeFlaggedEntity(idOf(2), config),
+        refreshAllFlaggedEntities([entity(1), entity(4)], config),
+      );
 
-  it('removes entities and their flags', () => {
-    const h = make();
-    seed(h, 1, 2, 3);
-    h.patch(
-      flagEntities(
-        'selected',
-        [h.idOf(h.entity(1)), h.idOf(h.entity(2)), h.idOf(h.entity(3))],
-        h.config,
-      ),
-    );
-    h.patch(removeFlaggedEntity(h.idOf(h.entity(2)), h.config));
-    h.patch(
-      removeFlaggedEntities(
-        (entity) => entity.title === h.entity(3).title,
-        h.config,
-      ),
-    );
-    h.patch(removeFlaggedEntity(h.idOf(h.entity(9)), h.config));
-
-    expect(h.ids()).toEqual([h.idOf(h.entity(1))]);
-    expect(h.selected()).toEqual([h.idOf(h.entity(1))]);
-
-    h.patch(removeAllFlaggedEntities(h.config));
-    expect(h.ids()).toEqual([]);
-    expect(h.selected()).toEqual([]);
-    expect(h.map()).toEqual({});
-  });
-
-  it('returns {} and does not mutate state when nothing changes', () => {
-    const h = make();
-    const entity = h.entity(1);
-    h.patch(addFlaggedEntity(entity, h.config));
-    h.patch(flagEntities('selected', h.idOf(entity), h.config));
-    const state = {
-      ...(h.config.collection
-        ? {
-            [`${h.config.collection}FlaggedEntityMap`]: h.map(),
-            [`${h.config.collection}FlaggedIds`]: h.ids(),
-            [`${h.config.collection}SelectedFlagIds`]: h.selected(),
-            [`${h.config.collection}DirtyFlagIds`]: h.dirty(),
-          }
-        : {
-            flaggedEntityMap: h.map(),
-            flaggedIds: h.ids(),
-            selectedFlagIds: h.selected(),
-            dirtyFlagIds: h.dirty(),
-          }),
-    };
-    const map = h.config.collection
-      ? state[`${h.config.collection}FlaggedEntityMap`]
-      : state['flaggedEntityMap'];
-
-    expect(addFlaggedEntity(entity, h.config)(state)).toEqual({});
-    expect(removeFlaggedEntity(h.idOf(h.entity(9)), h.config)(state)).toEqual(
-      {},
-    );
-    expect(
-      updateFlaggedEntity(
-        { id: h.idOf(h.entity(9)), changes: {} },
-        h.config,
-      )(state),
-    ).toEqual({});
-    expect(
-      h.config.collection
-        ? state[`${h.config.collection}FlaggedEntityMap`]
-        : state['flaggedEntityMap'],
-    ).toBe(map);
+      expect(before).toEqual(snapshot);
+    });
   });
 });
 
-describe('id changes', () => {
-  it('moves the entity, keeps its position, drops its flags, and warns in dev mode', () => {
-    const config = flaggedEntityConfig({
-      entity: type<Keyed>(),
-      flags: ['selected'],
-      selectId: (entity) => entity.key,
-    });
+describe('entity ids', () => {
+  const config = flaggedEntityConfig({
+    entity: type<Item>(),
+    flags: ['selected'],
+  });
+
+  function setup() {
     const Store = signalStore(
       { protectedState: false },
       withFlaggedEntities(config),
@@ -399,16 +420,83 @@ describe('id changes', () => {
       store,
       addFlaggedEntities(
         [
-          { key: 'a', title: 'A' },
-          { key: 'c', title: 'C' },
+          { id: 1, title: 'a' },
+          { id: 2, title: 'b' },
         ],
         config,
       ),
-      flagEntities('selected', 'a', config),
     );
-    const warn = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
+    return store;
+  }
+
+  it('resolves a string id to the numeric id it addresses', () => {
+    const store = setup();
+    patchState(store, flagEntities('selected', ['1', 2], config));
+
+    patchState(store, removeFlaggedEntity('1', config));
+
+    expect(store.flaggedIds()).toEqual([2]);
+    expect(store.selectedFlagIds()).toEqual([2]);
+  });
+
+  it('treats ids named after Object.prototype members as ordinary ids', () => {
+    const keyed = flaggedEntityConfig({
+      entity: type<Keyed>(),
+      flags: ['selected'],
+      selectId: (entity) => entity.key,
+    });
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(keyed),
+    );
+    const store = new Store();
+
+    patchState(
+      store,
+      flagEntities('selected', 'constructor', keyed),
+      setFlaggedEntity({ key: 'constructor', title: 'a' }, keyed),
+      upsertFlaggedEntity({ key: 'toString', title: 'b' }, keyed),
+    );
+
+    expect(store.flaggedIds()).toEqual(['constructor', 'toString']);
+    expect(store.selectedFlagIds()).toEqual([]);
+  });
+});
+
+describe('id changes', () => {
+  const config = flaggedEntityConfig({
+    entity: type<Keyed>(),
+    flags: ['selected', 'dirty'],
+    selectId: (entity) => entity.key,
+  });
+  const moveError = (from: string, to: string) =>
+    `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "${from}" to id "${to}": that id is already in the collection.`;
+
+  function setup(...keys: string[]) {
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(config),
+    );
+    const store = new Store();
+    patchState(
+      store,
+      addFlaggedEntities(
+        keys.map((key) => ({ key, title: key.toUpperCase() })),
+        config,
+      ),
+      flagEntities('selected', keys, config),
+    );
+    return store;
+  }
+
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('moves the entity, keeps its position, and drops its flags', () => {
+    const store = setup('a', 'c');
 
     patchState(
       store,
@@ -416,109 +504,29 @@ describe('id changes', () => {
     );
 
     expect(store.flaggedIds()).toEqual(['b', 'c']);
-    expect(store.flaggedEntityMap()['b']).toEqual({ key: 'b', title: 'A' });
-    expect(store.flaggedEntityMap()['a']).toBeUndefined();
-    expect(store.selectedFlagIds()).toEqual([]);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    expect(store.flaggedEntityMap()).toEqual({
+      b: { key: 'b', title: 'A' },
+      c: { key: 'c', title: 'C' },
+    });
+    expect(store.selectedFlagIds()).toEqual(['c']);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it('throws when a move lands on an id that is already in the collection', () => {
-    const config = flaggedEntityConfig({
-      entity: type<Keyed>(),
-      flags: ['selected'],
-      selectId: (entity) => entity.key,
-    });
-    const Store = signalStore(
-      { protectedState: false },
-      withFlaggedEntities(config),
-    );
-    const store = new Store();
+  it('does not warn in production mode', () => {
+    jest.spyOn(devMode, 'isDevMode').mockReturnValue(false);
+    const store = setup('a');
+
     patchState(
       store,
-      addFlaggedEntities(
-        [
-          { key: 'a', title: 'A' },
-          { key: 'b', title: 'B' },
-        ],
-        config,
-      ),
-      flagEntities('selected', 'a', config),
+      updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
     );
 
-    expect(() =>
-      patchState(
-        store,
-        updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
-      ),
-    ).toThrow(
-      '@ngrx-toolkit/core: withFlaggedEntities cannot move entity "a" to id "b": that id is already in the collection.',
-    );
-    expect(store.flaggedIds()).toEqual(['a', 'b']);
-    expect(store.selectedFlagIds()).toEqual(['a']);
+    expect(store.flaggedIds()).toEqual(['b']);
+    expect(warn).not.toHaveBeenCalled();
   });
 
-  it('leaves state unchanged when an earlier updater in the same patchState precedes a duplicate move', () => {
-    const config = flaggedEntityConfig({
-      entity: type<Keyed>(),
-      flags: ['selected', 'dirty'],
-      selectId: (entity) => entity.key,
-    });
-    const Store = signalStore(
-      { protectedState: false },
-      withFlaggedEntities(config),
-    );
-    const store = new Store();
-    patchState(
-      store,
-      addFlaggedEntities(
-        [
-          { key: 'a', title: 'A' },
-          { key: 'b', title: 'B' },
-        ],
-        config,
-      ),
-      flagEntities('selected', 'a', config),
-    );
-
-    expect(() =>
-      patchState(
-        store,
-        addFlaggedEntity({ key: 'c', title: 'C' }, config),
-        flagEntities('dirty', 'b', config),
-        updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
-      ),
-    ).toThrow(
-      '@ngrx-toolkit/core: withFlaggedEntities cannot move entity "a" to id "b": that id is already in the collection.',
-    );
-    expect(store.flaggedIds()).toEqual(['a', 'b']);
-    expect(store.flaggedEntityMap()['c']).toBeUndefined();
-    expect(store.selectedFlagIds()).toEqual(['a']);
-    expect(store.dirtyFlagIds()).toEqual([]);
-  });
-
-  it('swaps two ids in one update, and both entities lose their flags', () => {
-    const config = flaggedEntityConfig({
-      entity: type<Keyed>(),
-      flags: ['selected'],
-      selectId: (entity) => entity.key,
-    });
-    const Store = signalStore(
-      { protectedState: false },
-      withFlaggedEntities(config),
-    );
-    const store = new Store();
-    patchState(
-      store,
-      addFlaggedEntities(
-        [
-          { key: 'a', title: 'A' },
-          { key: 'b', title: 'B' },
-        ],
-        config,
-      ),
-      flagEntities('selected', ['a', 'b'], config),
-    );
+  it('swaps two ids, and both entities lose their flags', () => {
+    const store = setup('a', 'b');
 
     patchState(
       store,
@@ -536,34 +544,63 @@ describe('id changes', () => {
     expect(store.flaggedEntityMap()['a']).toEqual({ key: 'a', title: 'B' });
     expect(store.selectedFlagIds()).toEqual([]);
   });
-});
 
-describe('no-op signal writes', () => {
-  it('does not notify when an add changes nothing', () => {
-    const config = flaggedEntityConfig({
-      entity: type<Item>(),
-      flags: ['selected'],
-    });
-    const Store = signalStore(
-      { protectedState: false },
-      withFlaggedEntities(config),
+  it('moves onto an id that another move vacates', () => {
+    const store = setup('a', 'b');
+
+    patchState(
+      store,
+      updateFlaggedEntities(
+        {
+          ids: ['a', 'b'],
+          changes: (entity) => ({ key: entity.key === 'a' ? 'b' : 'c' }),
+        },
+        config,
+      ),
     );
-    const store = new Store();
-    const entity = { id: 1, title: 'a' };
-    patchState(store, addFlaggedEntity(entity, config));
 
-    let runs = 0;
-    TestBed.runInInjectionContext(() => {
-      effect(() => {
-        store.flaggedIds();
-        runs++;
-      });
-    });
-    TestBed.flushEffects();
-    expect(runs).toBe(1);
+    expect(store.flaggedIds()).toEqual(['b', 'c']);
+    expect(store.flaggedEntityMap()['b'].title).toBe('A');
+  });
 
-    patchState(store, addFlaggedEntity(entity, config));
-    TestBed.flushEffects();
-    expect(runs).toBe(1);
+  it.each([true, false])(
+    'throws for an id that stays in the collection (dev mode: %s)',
+    (isDevMode) => {
+      jest.spyOn(devMode, 'isDevMode').mockReturnValue(isDevMode);
+      const store = setup('a', 'b');
+
+      expect(() =>
+        patchState(
+          store,
+          updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
+        ),
+      ).toThrow(moveError('a', 'b'));
+    },
+  );
+
+  it('throws when two moves land on the same id', () => {
+    const store = setup('a', 'b');
+
+    expect(() =>
+      patchState(store, updateAllFlaggedEntities({ key: 'c' }, config)),
+    ).toThrow(moveError('b', 'c'));
+  });
+
+  it('applies nothing from the patchState that throws', () => {
+    const store = setup('a', 'b');
+    const before: Record<string, unknown> = getState(store);
+
+    expect(() =>
+      patchState(
+        store,
+        addFlaggedEntity({ key: 'c', title: 'C' }, config),
+        flagEntities('dirty', 'b', config),
+        updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
+      ),
+    ).toThrow(moveError('a', 'b'));
+    const after: Record<string, unknown> = getState(store);
+    for (const key of Object.keys(before)) {
+      expect(after[key]).toBe(before[key]);
+    }
   });
 });

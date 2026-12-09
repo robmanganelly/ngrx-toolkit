@@ -109,7 +109,7 @@ State is public, as in `withEntities`. `protectedState` (on by default) blocks w
 
 There is no per-flag entity list. Flagged entities in collection order: `todoFlaggedIds().filter((id) => todoDirtyFlagMap()[id])`. Ids are arrays, not `Set`s; callers build a `Set` for set logic.
 
-Ids are typed `EntityId` (`string | number`) everywhere, as in NgRx. They are not narrowed to the `selectId` return type.
+Ids are typed `EntityId` (`string | number`) everywhere, as in NgRx. They are not narrowed to the `selectId` return type. An id passed to an updater is resolved through the entity map to the id its entity has, so `'1'` addresses the entity with id `1`, and `ids` and every `FlagIds` only ever hold those resolved ids.
 
 ## Invariants
 
@@ -249,7 +249,7 @@ The feature stays in `with-flagged-entities.ts`, following the repo's `with-<nam
 
 **Key derivation.** One function maps a config to its key names and is the only place the naming rules live at runtime: `prefix = collection ?? ''`, then `${prefix}FlaggedEntityMap`, `${prefix}FlaggedIds`, `${prefix}FlaggedEntities`, `${prefix}${Flag}FlagIds`, `${prefix}${Flag}FlagMap`, with the first letter lowercased when the prefix is empty and the flag capitalized otherwise. The types use the same rule through template-literal mapped types.
 
-**Flag writes** build a `Set` from the current `FlagIds` for membership checks, so each write is O(n + k).
+**Writes.** Every updater checks what would change before it copies anything, and copies only the slices it changes. A flag write never copies the entity map or `ids`, and a no-op copies nothing. Flag writes build a `Set` from the current `FlagIds`, so each is O(f + k) for f flagged ids and k targets. Entity presence is an own-property check, so ids such as `constructor` are not mistaken for entities.
 
 **Computeds.** `FlagMap` is built from `FlagIds` and the entity map, so it always shows the latest entity and needs no syncing.
 

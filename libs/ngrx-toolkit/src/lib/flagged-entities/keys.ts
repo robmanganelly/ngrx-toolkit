@@ -1,45 +1,46 @@
-export type FlagKeyNames = {
-  flag: string;
-  idsKey: string;
-  mapKey: string;
+import { capitalize } from '../with-data-service';
+
+export type FlagStateKeys = {
+  flagIdsKey: string;
+  flagMapKey: string;
 };
 
-export type FlaggedEntityKeyNames = {
+export type FlaggedEntityStateKeys = {
   entityMapKey: string;
   idsKey: string;
   entitiesKey: string;
-  flags: FlagKeyNames[];
+  flagIdsKeys: string[];
 };
 
-function memberName(prefix: string, rest: string): string {
-  const raw = `${prefix}${rest}`;
-  if (prefix) {
-    return raw;
-  }
-  return raw ? raw.charAt(0).toLowerCase() + raw.slice(1) : raw;
-}
-
-function capitalize(value: string): string {
-  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+function getMemberKey(collection: string | undefined, name: string): string {
+  return collection === undefined ? name : `${collection}${capitalize(name)}`;
 }
 
 /**
- * The only runtime mapping from a config to member names.
- * Matches the template-literal keys in `models.ts`.
+ * Runtime counterpart of the member names in `FlaggedEntityState` and
+ * `FlaggedEntityProps`.
  */
-export function getFlaggedEntityKeys(config: {
+export function getFlaggedEntityStateKeys(config: {
   collection?: string;
   flags: readonly string[];
-}): FlaggedEntityKeyNames {
-  const prefix = config.collection ?? '';
+}): FlaggedEntityStateKeys {
+  const { collection, flags } = config;
   return {
-    entityMapKey: memberName(prefix, 'FlaggedEntityMap'),
-    idsKey: memberName(prefix, 'FlaggedIds'),
-    entitiesKey: memberName(prefix, 'FlaggedEntities'),
-    flags: config.flags.map((flag) => ({
-      flag,
-      idsKey: memberName(prefix, `${capitalize(flag)}FlagIds`),
-      mapKey: memberName(prefix, `${capitalize(flag)}FlagMap`),
-    })),
+    entityMapKey: getMemberKey(collection, 'flaggedEntityMap'),
+    idsKey: getMemberKey(collection, 'flaggedIds'),
+    entitiesKey: getMemberKey(collection, 'flaggedEntities'),
+    flagIdsKeys: flags.map((flag) =>
+      getMemberKey(collection, `${flag}FlagIds`),
+    ),
+  };
+}
+
+export function getFlagStateKeys(
+  config: { collection?: string },
+  flag: string,
+): FlagStateKeys {
+  return {
+    flagIdsKey: getMemberKey(config.collection, `${flag}FlagIds`),
+    flagMapKey: getMemberKey(config.collection, `${flag}FlagMap`),
   };
 }
