@@ -5,6 +5,7 @@ import {
   FlaggedEntityStateRecord,
   flagIds,
   getEntityIdSelector,
+  replaceFlagIds,
   resolveEntityIds,
   toggleIds,
   unflagIds,
@@ -50,6 +51,41 @@ export function flagEntities(
   const selectId = getEntityIdSelector(config);
   return (state) =>
     flagIds(state, flagIdsKey, resolveEntityIds(state, keys, target, selectId));
+}
+
+/**
+ * @experimental
+ * @description
+ *
+ * Sets a flag on exactly an id, a list of ids, or the entities that match a
+ * predicate, and clears it on every other entity, in one write. Ids that are
+ * not in the collection are ignored.
+ *
+ * @usageNotes
+ *
+ * ```ts
+ * patchState(store, flagOnlyEntities('selected', [1, 2], todoConfig));
+ * ```
+ */
+export function flagOnlyEntities<Config extends AnyFlaggedEntityConfig>(
+  flag: FlagOf<Config>,
+  target: FlaggedEntityTarget<Config>,
+  config: Config,
+): FlaggedEntityUpdater<Config>;
+export function flagOnlyEntities(
+  flag: string,
+  target: EntityTarget,
+  config: AnyFlaggedEntityConfig,
+): Updater {
+  const keys = getFlaggedEntityStateKeys(config);
+  const { flagIdsKey } = getFlagStateKeys(config, flag);
+  const selectId = getEntityIdSelector(config);
+  return (state) =>
+    replaceFlagIds(
+      state,
+      flagIdsKey,
+      resolveEntityIds(state, keys, target, selectId),
+    );
 }
 
 /**

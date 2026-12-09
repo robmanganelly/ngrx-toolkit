@@ -9,7 +9,7 @@ import {
 import { Assert, IsEqual } from '../test-utils/types';
 import { flaggedEntityConfig } from './config';
 import { addFlaggedEntity, updateFlaggedEntity } from './entity-updaters';
-import { flagEntities } from './flag-updaters';
+import { flagEntities, flagOnlyEntities } from './flag-updaters';
 import {
   FlaggedEntityConfig,
   FlaggedEntityProps,
@@ -166,6 +166,9 @@ describe('withFlaggedEntities types', () => {
     function negativeCases(): void {
       // @ts-expect-error 'archived' is not a declared flag
       flagEntities('archived', 1, named);
+
+      // @ts-expect-error 'archived' is not a declared flag
+      flagOnlyEntities('archived', [1], named);
 
       // @ts-expect-error the default selectId cannot change `id`
       updateFlaggedEntity({ id: 1, changes: { id: 2 } }, named);

@@ -3,23 +3,84 @@ title: withFlaggedEntities()
 ---
 
 ```typescript
-import { flaggedEntityConfig, flagEntities, refreshAllFlaggedEntities, removeFlaggedEntities, setAllFlaggedEntities, toggleEntityFlag, unflagAllEntities, unflagEntities, updateFlaggedEntity, withFlaggedEntities } from '@ngrx-toolkit/core';
+import { withFlaggedEntities } from '@ngrx-toolkit/core';
 ```
 
-`withFlaggedEntities` adds an entity collection and a closed set of boolean flags on each entity (for example `selected` or `dirty`). The feature owns that collection. It does not call `withEntities`, and the stock `@ngrx/signals/entities` updaters do not read or write it.
+`withFlaggedEntities` adds an entity collection with boolean flags per entity, such as `selected` or `dirty`, to your store. The flags live next to the entities, not on them, and are written through the same set of updaters, so they always stay in sync with the collection: when an entity is removed, its flags are removed with it.
 
-Every write goes through a `patchState` updater, so removing or replacing entities updates flags in the same update. There is no effect and no separate prune step.
+## Basic Usage
 
-## Config
+Describe the collection with `flaggedEntityConfig` and pass it to `withFlaggedEntities`:
 
-`flaggedEntityConfig` returns its argument. Pass that same object to the feature and, as the last argument, to every updater.
+```typescript
+import { signalStore, type } from '@ngrx/signals';
+import { flaggedEntityConfig, withFlaggedEntities } from '@ngrx-toolkit/core';
 
-| Field        | Required | Notes                                                                                                                                           |
-| ------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entity`     | yes      | `type<Entity>()`. A type carrier; `undefined` at runtime.                                                                                       |
-| `flags`      | yes      | Non-empty list of names matching `/^[a-z$][a-zA-Z0-9_$]*$/`, inferred as a string-literal union. A leading uppercase letter or `_` is rejected. |
-| `collection` | no       | Prefix for every member. Omit it for unprefixed names. `''` is rejected.                                                                        |
-| `selectId`   | no       | `(entity) => EntityId`. Required when the entity has no `id`. Defaults to `entity.id`.                                                          |
+export type Todo = { id: number; title: string; done: boolean };
+
+export const todoConfig = flaggedEntityConfig({
+  entity: type<Todo>(),
+  flags: ['selected', 'dirty'],
+});
+
+export const TodoStore = signalStore({ providedIn: 'root' }, withFlaggedEntities(todoConfig));
+```
+
+This provides you with:
+
+- State: `flaggedEntityMap`, `flaggedIds`, and one id list per flag: `selectedFlagIds`, `dirtyFlagIds`
+- Computed signals: `flaggedEntities`, and one entity map per flag: `selectedFlagMap`, `dirtyFlagMap`
+- Updaters for entities (`addFlaggedEntity()`, `updateFlaggedEntity()`, `removeFlaggedEntity()`, ...) and for flags (`flagEntities()`, `toggleEntityFlag()`, ...)
+
+Every updater takes the config as its last argument. That is how it knows the collection, the flag names, and how to read an entity's id.
+
+## Use Cases
+
+The main use case is attaching UI state to entities without altering the entities themselves. A collection loaded from an API knows nothing about what the user has selected or edited. `withFlaggedEntities` keeps that state in flags of its own, so the entities stay exactly as the server sent them, and gives you updaters that keep entities and flags in sync.
+
+Typical flags built on that:
+
+- **Selection** in lists and tables
+- **Unsaved changes** on edited entities
+- Any other **per-entity UI state**, like expanded, pinned, or archived
+
+It also fits when a UI library drives the interaction but the store should stay the source of truth. TanStack Table, for example, manages row selection through its own handlers, which you can back with a flag. See [Table Selection](#table-selection).
+
+## Configuration
+
+`flaggedEntityConfig` takes:
+
+- `entity`: the entity type, passed as `type<Todo>()`
+- `flags`: the flag names. Each name starts with a lowercase letter or `$`
+- `collection` (optional): a name that prefixes every member of the store
+- `selectId` (optional): how to read an entity's id. Defaults to `entity.id`, and is required when the entity has no `id` property
+
+The compiler only lets you use the flags you declared. In dev mode, `flaggedEntityConfig` also throws for an empty flag list, a duplicate flag, or a flag name that is not a valid identifier.
+
+### Named Collection
+
+With a `collection`, every member carries its name:
+
+```typescript
+export const todoConfig = flaggedEntityConfig({
+  entity: type<Todo>(),
+  flags: ['selected', 'dirty'],
+  collection: 'todo',
+});
+
+export const TodoStore = signalStore({ providedIn: 'root' }, withFlaggedEntities(todoConfig));
+```
+
+This provides:
+
+- State: `todoFlaggedEntityMap`, `todoFlaggedIds`, `todoSelectedFlagIds`, `todoDirtyFlagIds`
+- Computed signals: `todoFlaggedEntities`, `todoSelectedFlagMap`, `todoDirtyFlagMap`
+
+To manage several collections in one store, add `withFlaggedEntities` once per config.
+
+### Custom Id
+
+If your entity's id is not called `id`, provide `selectId`:
 
 ```typescript
 export type Todo = { key: string; title: string; done: boolean };
@@ -30,92 +91,17 @@ export const todoConfig = flaggedEntityConfig({
   collection: 'todo',
   selectId: (todo) => todo.key,
 });
-
-export const TodoStore = signalStore({ providedIn: 'root' }, withFlaggedEntities(todoConfig));
 ```
 
-In dev mode, an empty flag list, a duplicate name, a flag name outside `/^[a-z$][a-zA-Z0-9_$]*$/`, or an empty collection throws. A collection is not checked against that pattern: a leading `_` is a way to keep the collection private.
+## Usage
 
-## Members
-
-Names below use `collection: 'todo'` and flags `selected` and `dirty`. Without a collection the prefix is dropped and the next letter is lowercase (`flaggedEntityMap`, `flaggedIds`, `selectedFlagIds`).
-
-| Member                 | Kind     | Meaning                                               |
-| ---------------------- | -------- | ----------------------------------------------------- |
-| `todoFlaggedEntityMap` | state    | Every entity by id                                    |
-| `todoFlaggedIds`       | state    | Every id, in collection order                         |
-| `todoSelectedFlagIds`  | state    | Ids with that flag. Order is not part of the contract |
-| `todoDirtyFlagIds`     | state    | Ids with that flag. Order is not part of the contract |
-| `todoFlaggedEntities`  | computed | `todoFlaggedIds` mapped through the entity map        |
-| `todoSelectedFlagMap`  | computed | Subset of the entity map whose ids carry the flag     |
-| `todoDirtyFlagMap`     | computed | Subset of the entity map whose ids carry the flag     |
-
-`Flagged` keeps these entity members distinct from `withEntities` (`todoEntityMap`, `todoIds`), so both features can use the same collection name. `Flag` keeps flag members distinct from `withDataService` (`selectedIds`).
-
-There is no per-flag entity array. Flagged entities in collection order:
+The examples below use the named `todoConfig` from above.
 
 ```typescript
-store
-  .todoFlaggedIds()
-  .filter((id) => store.todoDirtyFlagMap()[id])
-  .map((id) => store.todoDirtyFlagMap()[id]);
-```
+import { inject } from '@angular/core';
+import { patchState, signalStore, withMethods } from '@ngrx/signals';
+import { flagEntities, refreshAllFlaggedEntities, removeFlaggedEntities, setAllFlaggedEntities, toggleEntityFlag, unflagAllEntities, unflagEntities, updateFlaggedEntity, withFlaggedEntities } from '@ngrx-toolkit/core';
 
-Ids are `EntityId` (`string | number`). They are not narrowed to the `selectId` return type. Pass ids exactly as stored: `'1'` does not address an entity whose id is `1`. Such an id is ignored, and dev mode logs a warning.
-
-State is public, and `protectedState` (the Signal Store default) still blocks writes from outside the store. The updaters are the supported way to change this state. A raw `patchState` on these keys can break the invariants the updaters maintain.
-
-## Updaters
-
-Each updater returns a `PartialStateUpdater` and takes the config last. Several can run in one `patchState`. Each sees the state produced by the previous updater. An updater that changes nothing returns `{}`.
-
-### Entities
-
-| Updater                                           | Entities                                                                              | Flags                                                        |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `addFlaggedEntity` / `addFlaggedEntities`         | Append. An id that already exists, or a repeat in the input, is skipped (first wins). | New entities start unflagged.                                |
-| `prependFlaggedEntity` / `prependFlaggedEntities` | Insert at the start, keeping input order. Existing ids and repeats are skipped.       | New entities start unflagged.                                |
-| `setFlaggedEntity` / `setFlaggedEntities`         | Add, or replace the whole entity in place. Repeats: last wins.                        | Kept on replace.                                             |
-| `setAllFlaggedEntities`                           | Replace the collection. Repeats: last wins.                                           | **All flags cleared.**                                       |
-| `refreshAllFlaggedEntities`                       | Replace the collection (a reload of the same dataset). Repeats: last wins.            | **Kept for ids that are still present.** Others are dropped. |
-| `upsertFlaggedEntity` / `upsertFlaggedEntities`   | Add, or shallow-merge into the existing entity.                                       | Kept.                                                        |
-| `updateFlaggedEntity`                             | Shallow-merge into one entity. No-op if the id is absent.                             | Kept.                                                        |
-| `updateFlaggedEntities`                           | `{ ids, changes }` or `{ predicate, changes }`.                                       | Kept.                                                        |
-| `updateAllFlaggedEntities`                        | Merge into every entity.                                                              | Kept.                                                        |
-| `removeFlaggedEntity` / `removeFlaggedEntities`   | Remove one id, a list, or a predicate match.                                          | Removed from every flag in the same write.                   |
-| `removeAllFlaggedEntities`                        | Empty the collection.                                                                 | All flags cleared.                                           |
-
-`refreshAllFlaggedEntities` keeps every flag, including `dirty`, which a reload may have made untrue. Clear that flag in the same `patchState` when a reload should drop it:
-
-```typescript
-patchState(store, refreshAllFlaggedEntities(await api.getAll(), todoConfig), unflagAllEntities('dirty', todoConfig));
-```
-
-Updating is not a way to change an id.
-
-- With the default `selectId`, `changes` cannot contain `id`.
-- With a custom `selectId`, each updated entity moves when `selectId(updated)` differs from its current id. It keeps its position in `flaggedIds` and loses its flags. Dev mode logs a warning for each move.
-- The updater then checks the ids that would result from every move in that call. If any id is repeated, it throws `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "<old>" to id "<new>": that id is already in the collection.` This runs in production as well as dev mode. A throw cancels the whole `patchState`, including earlier updaters in the same call.
-- A swap of two ids in one `updateFlaggedEntities` call is allowed, because the ids are still unique afterwards. Both entities lose their flags.
-
-### Flags
-
-`target` is an id, an array of ids, or `(entity) => boolean`. Predicates see the entities in the current collection. Ids that are not in the collection are ignored. Newly flagged ids are appended. Cleared ids are filtered out. Callers should not depend on flag-id order.
-
-| Updater                                  | Behavior                                       |
-| ---------------------------------------- | ---------------------------------------------- |
-| `flagEntities(flag, target, config)`     | Set the flag. Already-flagged ids are skipped. |
-| `unflagEntities(flag, target, config)`   | Clear the flag. Unflagged ids are skipped.     |
-| `toggleEntityFlag(flag, target, config)` | Flip the flag. A repeated id flips once.       |
-| `flagAllEntities(flag, config)`          | Set the flag on every entity.                  |
-| `unflagAllEntities(flag, config)`        | Clear that flag. Other flags stay.             |
-| `clearAllFlags(config)`                  | Clear every flag. Entities stay.               |
-
-`addFlaggedEntity` followed by `flagEntities` in one `patchState` sees the entity that was just added.
-
-## Example
-
-```typescript
 export const TodoStore = signalStore(
   { providedIn: 'root' },
   withFlaggedEntities(todoConfig),
@@ -126,11 +112,11 @@ export const TodoStore = signalStore(
     async reload() {
       patchState(store, refreshAllFlaggedEntities(await api.getAll(), todoConfig), unflagAllEntities('dirty', todoConfig));
     },
-    rename(key: string, title: string) {
-      patchState(store, updateFlaggedEntity({ id: key, changes: { title } }, todoConfig), flagEntities('dirty', key, todoConfig));
+    rename(id: number, title: string) {
+      patchState(store, updateFlaggedEntity({ id, changes: { title } }, todoConfig), flagEntities('dirty', id, todoConfig));
     },
-    toggleSelected(key: string) {
-      patchState(store, toggleEntityFlag('selected', key, todoConfig));
+    toggleSelected(id: number) {
+      patchState(store, toggleEntityFlag('selected', id, todoConfig));
     },
     selectDone() {
       patchState(
@@ -151,12 +137,240 @@ export const TodoStore = signalStore(
 );
 ```
 
-```html
-@for (todo of store.todoFlaggedEntities(); track todo.key) {
-<li [class.selected]="store.todoSelectedFlagMap()[todo.key]" (click)="store.toggleSelected(todo.key)">{{ todo.title }}</li>
+Updaters can be combined in one `patchState`. They run in order, and each one sees the result of the previous one, so `rename()` above updates the todo and marks it dirty in a single state change. The same goes for an entity you just added, which you can flag right away:
+
+```typescript
+patchState(store, addFlaggedEntity(todo, todoConfig), flagEntities('dirty', todo.id, todoConfig));
+```
+
+## Entity Updaters
+
+New entities always start without flags. Updates and replacements keep the flags an entity already has.
+
+### addFlaggedEntity() / addFlaggedEntities()
+
+Adds entities to the end of the collection. Entities whose id is already in the collection are skipped:
+
+```typescript
+patchState(store, addFlaggedEntity(todo, todoConfig));
+patchState(store, addFlaggedEntities([todo1, todo2], todoConfig));
+```
+
+### prependFlaggedEntity() / prependFlaggedEntities()
+
+Adds entities to the start of the collection, keeping the order you pass them in:
+
+```typescript
+patchState(store, prependFlaggedEntity(todo, todoConfig));
+patchState(store, prependFlaggedEntities([todo1, todo2], todoConfig));
+```
+
+### setFlaggedEntity() / setFlaggedEntities()
+
+Adds entities, or replaces the entity with the same id. A replaced entity keeps its position and its flags:
+
+```typescript
+patchState(store, setFlaggedEntity(todo, todoConfig));
+patchState(store, setFlaggedEntities([todo1, todo2], todoConfig));
+```
+
+### upsertFlaggedEntity() / upsertFlaggedEntities()
+
+Like `setFlaggedEntity()`, but merges into the existing entity instead of replacing it:
+
+```typescript
+patchState(store, upsertFlaggedEntity(todo, todoConfig));
+patchState(store, upsertFlaggedEntities([todo1, todo2], todoConfig));
+```
+
+### setAllFlaggedEntities()
+
+Replaces the whole collection with a new dataset and clears every flag:
+
+```typescript
+patchState(store, setAllFlaggedEntities(todos, todoConfig));
+```
+
+### refreshAllFlaggedEntities()
+
+Replaces the whole collection with a fresh copy of the same dataset. Flags are kept for the entities that are still there:
+
+```typescript
+patchState(store, refreshAllFlaggedEntities(todos, todoConfig));
+```
+
+### updateFlaggedEntity() / updateFlaggedEntities() / updateAllFlaggedEntities()
+
+Merges changes into one entity, into the entities with the given ids or matching a predicate, or into every entity. `changes` can be an object or a function of the entity:
+
+```typescript
+patchState(store, updateFlaggedEntity({ id: 1, changes: { done: true } }, todoConfig));
+patchState(store, updateFlaggedEntities({ ids: [1, 2], changes: { done: true } }, todoConfig));
+patchState(store, updateFlaggedEntities({ predicate: (todo) => !todo.done, changes: (todo) => ({ title: todo.title.trim() }) }, todoConfig));
+patchState(store, updateAllFlaggedEntities({ done: false }, todoConfig));
+```
+
+### removeFlaggedEntity() / removeFlaggedEntities() / removeAllFlaggedEntities()
+
+Removes entities by id, by a list of ids, by a predicate, or all of them. Their flags are removed in the same state change:
+
+```typescript
+patchState(store, removeFlaggedEntity(1, todoConfig));
+patchState(store, removeFlaggedEntities([1, 2], todoConfig));
+patchState(
+  store,
+  removeFlaggedEntities((todo) => todo.done, todoConfig),
+);
+patchState(store, removeAllFlaggedEntities(todoConfig));
+```
+
+## Flag Updaters
+
+`flagEntities()`, `flagOnlyEntities()`, `unflagEntities()`, and `toggleEntityFlag()` accept a single id, a list of ids, or a predicate:
+
+```typescript
+patchState(store, flagEntities('selected', 1, todoConfig));
+patchState(store, flagEntities('selected', [1, 2], todoConfig));
+patchState(
+  store,
+  flagEntities('selected', (todo) => todo.done, todoConfig),
+);
+```
+
+### flagEntities()
+
+Sets a flag. Entities that already have it are skipped:
+
+```typescript
+patchState(store, flagEntities('dirty', 1, todoConfig));
+```
+
+### flagOnlyEntities()
+
+Sets a flag on exactly the given entities and clears it on all others, in a single state change. Use it when a whole selection is replaced at once:
+
+```typescript
+patchState(store, flagOnlyEntities('selected', [1, 2], todoConfig));
+```
+
+### unflagEntities()
+
+Clears a flag:
+
+```typescript
+patchState(store, unflagEntities('dirty', [1, 2], todoConfig));
+```
+
+### toggleEntityFlag()
+
+Flips a flag on each entity. An id passed twice is flipped once:
+
+```typescript
+patchState(store, toggleEntityFlag('selected', 1, todoConfig));
+```
+
+### flagAllEntities() / unflagAllEntities()
+
+Sets or clears one flag on every entity. Other flags stay as they are:
+
+```typescript
+patchState(store, flagAllEntities('selected', todoConfig));
+patchState(store, unflagAllEntities('selected', todoConfig));
+```
+
+### clearAllFlags()
+
+Clears every flag of the collection. The entities stay:
+
+```typescript
+patchState(store, clearAllFlags(todoConfig));
+```
+
+## Accessing State
+
+Use the flag map for per-entity checks in templates, and the flag ids for counts and set operations:
+
+```typescript
+@Component({
+  template: `
+    <p>{{ store.todoSelectedFlagIds().length }} selected</p>
+    <ul>
+      @for (todo of store.todoFlaggedEntities(); track todo.id) {
+        <li [class.selected]="store.todoSelectedFlagMap()[todo.id]" (click)="store.toggleSelected(todo.id)">
+          {{ todo.title }}
+          @if (store.todoDirtyFlagMap()[todo.id]) {
+            <span>unsaved</span>
+          }
+        </li>
+      }
+    </ul>
+  `,
+})
+export class TodoListComponent {
+  protected readonly store = inject(TodoStore);
 }
 ```
 
-## Not in v1
+The order of a flag's ids is not guaranteed. If you need the flagged entities in collection order, filter the collection's ids:
 
-Store methods that wrap the updaters, adding flags after setup, narrowing ids to the `selectId` return type, interop with `withEntityResources` or `withDataService`, and moving flags onto a new id.
+```typescript
+const dirtyMap = store.todoDirtyFlagMap();
+const dirtyTodos = store
+  .todoFlaggedIds()
+  .filter((id) => dirtyMap[id])
+  .map((id) => dirtyMap[id]);
+```
+
+## Table Selection
+
+Libraries like TanStack Table let you own their state: you pass the current value in and receive every change in a handler. Expose both from the store, and the selection lives in a flag:
+
+```typescript
+import { computed } from '@angular/core';
+import { patchState, signalStore, withComputed, withMethods } from '@ngrx/signals';
+import type { RowSelectionState } from '@tanstack/angular-table';
+import { flagOnlyEntities, withFlaggedEntities } from '@ngrx-toolkit/core';
+
+export const TodoStore = signalStore(
+  { providedIn: 'root' },
+  withFlaggedEntities(todoConfig),
+  withComputed((store) => ({
+    rowSelection: computed<RowSelectionState>(() => Object.fromEntries(store.todoSelectedFlagIds().map((id) => [id, true]))),
+  })),
+  withMethods((store) => ({
+    setRowSelection(change: RowSelectionState | ((old: RowSelectionState) => RowSelectionState)) {
+      const selection = typeof change === 'function' ? change(store.rowSelection()) : change;
+      patchState(
+        store,
+        flagOnlyEntities('selected', (todo) => selection[todo.id], todoConfig),
+      );
+    },
+  })),
+);
+```
+
+The table reads the selection from the store and reports changes back to it:
+
+```typescript
+readonly table = injectTable(() => ({
+  // ...features and columns
+  data: this.store.todoFlaggedEntities(),
+  getRowId: (todo) => String(todo.id),
+  state: { rowSelection: this.store.rowSelection() },
+  onRowSelectionChange: (change) => this.store.setRowSelection(change),
+}));
+```
+
+TanStack Table keys its selection by string row ids. `setRowSelection()` reads that record with each todo's id from a predicate, so no id conversion is needed, and `flagOnlyEntities()` replaces the selection in one state change. The rest of your app keeps using `todoSelectedFlagIds()` and `todoSelectedFlagMap()`, and removing a todo deselects its row automatically.
+
+## Interop and Notes
+
+- **`setAll` or `refreshAll`**: Use `setAllFlaggedEntities()` when the data is a different dataset, for example after switching projects. Use `refreshAllFlaggedEntities()` when you reload the same data and want to keep selections. `refreshAll` keeps every flag, including `dirty`, which a reload can make outdated. Clear such flags in the same `patchState`, as `reload()` does in the example above.
+- **Ids not in the collection**: Flag updaters, updates, and removals skip ids that are not in the collection. `flagEntities('selected', 99, todoConfig)` does nothing if there is no todo with id `99`.
+- **Pass ids as stored**: Ids are compared exactly. If your ids are numbers, `'1'` does not address the entity with id `1`, so convert ids from route params or inputs first (`+params.id`). In dev mode, a warning tells you when an id only matched after such a conversion.
+- **Changing an id**: With the default `selectId`, the compiler does not let `changes` contain `id`. With a custom `selectId`, an update that changes the id moves the entity to the new id. It keeps its position and loses its flags, and dev mode logs a warning. If the new id is already taken, the updater throws, in production too, and nothing from that `patchState` is applied. Swapping the ids of two entities in one `updateFlaggedEntities()` call is fine.
+- **No needless notifications**: An updater that changes nothing leaves the state untouched, so signals and effects reading it are not notified.
+- **NgRx entity updaters**: The updaters from `@ngrx/signals/entities` (`addEntity()`, `removeEntity()`, ...) do not work on this collection, and the compiler tells you so. Use the flagged updaters instead.
+- **Coming from `withEntities()`**: The state does not use NgRx's `EntityState` type, but the entity updaters behave like their `@ngrx/signals/entities` counterparts: the same order, the same skipping of existing ids, the same merging. Moving between the two features is a matter of names and imports: `entityConfig()` becomes `flaggedEntityConfig()` with a `flags` list, `withEntities()` becomes `withFlaggedEntities()`, each updater gains `Flagged` (`addEntity()` becomes `addFlaggedEntity()`) and always takes the config, and the members become `flaggedEntityMap`, `flaggedIds`, and `flaggedEntities`. The only differences are stricter edge cases: ids must match exactly as stored, an id change onto an existing id throws, a repeated id in `updateFlaggedEntities()` is updated once, and updaters that change nothing don't notify.
+- **Composition**: `withFlaggedEntities()` can live in the same store as `withEntities()`, even with the same collection name: the members are called `todoFlaggedIds` and `todoIds`. The flag members don't clash with `withDataService()`'s `selectedIds` either.
+- **Writing state directly**: Always write through the updaters. A plain `patchState(store, { todoFlaggedIds: [...] })` bypasses them and can leave flags pointing at entities that no longer exist.

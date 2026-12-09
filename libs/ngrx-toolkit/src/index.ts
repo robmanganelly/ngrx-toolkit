@@ -68,6 +68,7 @@ export {
   clearAllFlags,
   flagAllEntities,
   flagEntities,
+  flagOnlyEntities,
   toggleEntityFlag,
   unflagAllEntities,
   unflagEntities,

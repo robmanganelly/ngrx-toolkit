@@ -156,14 +156,15 @@ Every updater is a standalone function returning `PartialStateUpdater<FlaggedEnt
 
 `Target` is `Id | Id[] | ((entity: E) => boolean)`. Predicates run against the entities in the accumulated state.
 
-| Updater             | Arguments                   | Behavior                                                                               |
-| ------------------- | --------------------------- | -------------------------------------------------------------------------------------- |
-| `flagEntities`      | `(flag: F, target, config)` | Set the flag. Ids not in the collection are ignored. Already-flagged ids are skipped.  |
-| `unflagEntities`    | `(flag: F, target, config)` | Clear the flag. Unflagged ids are skipped.                                             |
-| `toggleEntityFlag`  | `(flag: F, target, config)` | Flip the flag per id. Ids not in the collection are ignored. A repeated id flips once. |
-| `flagAllEntities`   | `(flag: F, config)`         | Set the flag on every entity.                                                          |
-| `unflagAllEntities` | `(flag: F, config)`         | Clear the flag from every entity. Other flags untouched.                               |
-| `clearAllFlags`     | `(config)`                  | Clear every flag of this collection. Entities untouched.                               |
+| Updater             | Arguments                   | Behavior                                                                                                                                                                   |
+| ------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flagEntities`      | `(flag: F, target, config)` | Set the flag. Ids not in the collection are ignored. Already-flagged ids are skipped.                                                                                      |
+| `flagOnlyEntities`  | `(flag: F, target, config)` | Set the flag on exactly the target and clear it on every other entity, in one write. Ids not in the collection are ignored. `{}` when the flagged set is already the same. |
+| `unflagEntities`    | `(flag: F, target, config)` | Clear the flag. Unflagged ids are skipped.                                                                                                                                 |
+| `toggleEntityFlag`  | `(flag: F, target, config)` | Flip the flag per id. Ids not in the collection are ignored. A repeated id flips once.                                                                                     |
+| `flagAllEntities`   | `(flag: F, config)`         | Set the flag on every entity.                                                                                                                                              |
+| `unflagAllEntities` | `(flag: F, config)`         | Clear the flag from every entity. Other flags untouched.                                                                                                                   |
+| `clearAllFlags`     | `(config)`                  | Clear every flag of this collection. Entities untouched.                                                                                                                   |
 
 The "not in the collection" check reads the state accumulated so far in the same `patchState`, so `addFlaggedEntity(...)` followed by `flagEntities(...)` in one call works. Newly flagged ids are appended; cleared ids are filtered out. Callers must not rely on that order.
 
@@ -225,7 +226,7 @@ The feature has no input requirements and adds no methods.
 | `helpers.ts` (internal)    | `selectIdOf`, clone/apply helpers shared by updaters                                   |
 | `with-flagged-entities.ts` | `withFlaggedEntities` (`withState` + `withComputed`); replaces the scaffold's contents |
 | `entity-updaters.ts`       | The 16 entity updaters                                                                 |
-| `flag-updaters.ts`         | The 6 flag updaters                                                                    |
+| `flag-updaters.ts`         | The 7 flag updaters                                                                    |
 | `*.spec.ts`                | One spec per public file, plus a types spec                                            |
 
 The feature stays in `with-flagged-entities.ts`, following the repo's `with-<name>.ts` convention for feature folders (`undo-redo/with-undo-redo.ts`, `storage-sync/with-storage-sync.ts`). Its existing export path in `src/index.ts` is unchanged; the other public functions and types listed above are added there.
@@ -262,6 +263,7 @@ Runtime (Jest):
 - Repeats within batch inputs (first wins for add/prepend, last wins for set/setAll).
 - Flag updaters with a single id, an id array and a predicate; absent ids ignored; add-then-flag in one `patchState`; toggle with repeated ids.
 - `flagAllEntities`, `unflagAllEntities` (other flags untouched), `clearAllFlags`.
+- `flagOnlyEntities`: replaces the flagged set, other flags untouched, `{}` for the same set in another order.
 - No-op updaters return `{}` (no signal writes).
 - `FlagMap` shows the latest entity after an update; `FlagIds` has no duplicates and only contains ids in the collection.
 - Id change through a custom `selectId`: entity moved, flags dropped, dev warning.

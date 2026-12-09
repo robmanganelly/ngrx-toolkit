@@ -5,6 +5,7 @@ import {
   clearAllFlags,
   flagAllEntities,
   flagEntities,
+  flagOnlyEntities,
   toggleEntityFlag,
   unflagAllEntities,
   unflagEntities,
@@ -96,6 +97,43 @@ describe('flag updaters', () => {
     expect(store.selectedFlagIds()).toEqual([]);
   });
 
+  it('flags only the given entities and clears the flag on the others', () => {
+    const store = setup();
+    patchState(
+      store,
+      flagEntities('selected', [1, 2], config),
+      flagEntities('dirty', 1, config),
+    );
+
+    patchState(store, flagOnlyEntities('selected', [3, 2, 9], config));
+    expect([...store.selectedFlagIds()].sort()).toEqual([2, 3]);
+    expect(store.dirtyFlagIds()).toEqual([1]);
+    expect(
+      flagOnlyEntities('selected', [2, 3], config)(getState(store)),
+    ).toEqual({});
+
+    patchState(
+      store,
+      flagOnlyEntities('selected', (todo) => todo.id === 1, config),
+    );
+    expect(store.selectedFlagIds()).toEqual([1]);
+
+    patchState(store, flagOnlyEntities('selected', [], config));
+    expect(store.selectedFlagIds()).toEqual([]);
+  });
+
+  it('flags only the entities set in a record keyed by string ids', () => {
+    const store = setup();
+    const selection: Record<string, boolean> = { '1': true, '2': false };
+
+    patchState(
+      store,
+      flagOnlyEntities('selected', (todo) => selection[todo.id], config),
+    );
+
+    expect(store.selectedFlagIds()).toEqual([1]);
+  });
+
   it('toggles each id once', () => {
     const store = setup();
     patchState(store, flagEntities('selected', [1, 3], config));
@@ -143,6 +181,9 @@ describe('flag updaters', () => {
     expect(Object.keys(toggleEntityFlag('dirty', 1, config)(state))).toEqual([
       'dirtyFlagIds',
     ]);
+    expect(
+      Object.keys(flagOnlyEntities('selected', [2, 3], config)(state)),
+    ).toEqual(['selectedFlagIds']);
     expect(Object.keys(clearAllFlags(config)(state))).toEqual(['dirtyFlagIds']);
   });
 
@@ -153,6 +194,7 @@ describe('flag updaters', () => {
 
     for (const updater of [
       flagEntities('selected', [1, 9], config),
+      flagOnlyEntities('selected', [1], config),
       unflagEntities('dirty', 1, config),
       toggleEntityFlag('selected', [], config),
       unflagAllEntities('dirty', config),
