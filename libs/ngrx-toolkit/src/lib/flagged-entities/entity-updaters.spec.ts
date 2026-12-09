@@ -22,7 +22,7 @@ import {
   upsertFlaggedEntities,
   upsertFlaggedEntity,
 } from './entity-updaters';
-import { flagEntities } from './flag-updaters';
+import { flagEntities, unflagEntities } from './flag-updaters';
 import { withFlaggedEntities } from './with-flagged-entities';
 
 type Item = { id: number; title: string };
@@ -462,6 +462,25 @@ describe('entity ids', () => {
 
     expect(store.flaggedIds()).toEqual([1, 2]);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('treats null and undefined targets from untyped code as no ids', () => {
+    const store = setup();
+    patchState(store, flagEntities('selected', 1, config));
+    const state = getState(store);
+
+    for (const target of [null, undefined, [null, undefined]] as never[]) {
+      expect(flagEntities('selected', target, config)(state)).toEqual({});
+      expect(unflagEntities('selected', target, config)(state)).toEqual({});
+      expect(removeFlaggedEntities(target, config)(state)).toEqual({});
+      expect(
+        updateFlaggedEntities(
+          { ids: target, changes: { title: 'x' } },
+          config,
+        )(state),
+      ).toEqual({});
+    }
+    expect(removeFlaggedEntity(undefined as never, config)(state)).toEqual({});
   });
 
   it('treats ids named after Object.prototype members as ordinary ids', () => {

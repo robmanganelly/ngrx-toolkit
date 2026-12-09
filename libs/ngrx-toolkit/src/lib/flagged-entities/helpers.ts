@@ -65,10 +65,11 @@ export function resolveEntityIds(
     );
   }
 
-  // EntityId is a primitive, so an object here is the id array. Array.isArray
-  // would not narrow `readonly EntityId[]` out of the union.
+  // EntityId is a primitive, so an object here is the id array, or a null from
+  // untyped code, which counts as no ids. Array.isArray would not narrow
+  // `readonly EntityId[]` out of the union.
   const ids: readonly EntityId[] =
-    typeof target === 'object' ? target : [target];
+    typeof target === 'object' ? (target ?? []) : [target];
   const resolved: EntityId[] = [];
   const seen = new Set<EntityId>();
   for (const id of ids) {
