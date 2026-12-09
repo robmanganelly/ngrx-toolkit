@@ -207,17 +207,10 @@ export const TodoStore = signalStore(
       patchState(store, setAllFlaggedEntities(await api.getAll(), todoConfig));
     },
     async reload() {
-      patchState(
-        store,
-        refreshAllFlaggedEntities(await api.getAll(), todoConfig),
-      );
+      patchState(store, refreshAllFlaggedEntities(await api.getAll(), todoConfig));
     },
     rename(key: string, title: string) {
-      patchState(
-        store,
-        updateFlaggedEntity({ id: key, changes: { title } }, todoConfig),
-        flagEntities('dirty', key, todoConfig),
-      );
+      patchState(store, updateFlaggedEntity({ id: key, changes: { title } }, todoConfig), flagEntities('dirty', key, todoConfig));
     },
     toggleSelected(key: string) {
       patchState(store, toggleEntityFlag('selected', key, todoConfig));
@@ -235,10 +228,7 @@ export const TodoStore = signalStore(
       patchState(store, unflagEntities('dirty', ids, todoConfig));
     },
     removeSelected() {
-      patchState(
-        store,
-        removeFlaggedEntities(store.todoSelectedFlagIds(), todoConfig),
-      );
+      patchState(store, removeFlaggedEntities(store.todoSelectedFlagIds(), todoConfig));
     },
   })),
 );
@@ -246,12 +236,7 @@ export const TodoStore = signalStore(
 
 ```html
 @for (todo of store.todoEntities(); track todo.key) {
-<li
-  [class.selected]="store.todoSelectedFlagMap()[todo.key]"
-  (click)="store.toggleSelected(todo.key)"
->
-  {{ todo.title }}
-</li>
+<li [class.selected]="store.todoSelectedFlagMap()[todo.key]" (click)="store.toggleSelected(todo.key)">{{ todo.title }}</li>
 } @for (id of store.todoDirtyFlagIds(); track id) {
 <span>{{ store.todoDirtyFlagMap()[id].title }}</span>
 }
