@@ -217,18 +217,18 @@ The feature has no input requirements and adds no methods.
 
 **Layout.** Everything lives in `libs/ngrx-toolkit/src/lib/flagged-entities/`:
 
-| File                    | Contents                                                                    |
-| ----------------------- | --------------------------------------------------------------------------- |
-| `models.ts`             | `FlaggedEntityConfig`, `FlagOf`, `FlaggedEntityState`, `FlaggedEntityProps` |
-| `config.ts`             | `flaggedEntityConfig` and its dev-mode checks                               |
-| `keys.ts` (internal)    | `getFlaggedEntityKeys(config)`: runtime key names matching the types        |
-| `helpers.ts` (internal) | `selectIdOf`, clone/apply helpers shared by updaters                        |
-| `feature.ts`            | `withFlaggedEntities` (`withState` + `withComputed`)                        |
-| `entity-updaters.ts`    | The 16 entity updaters                                                      |
-| `flag-updaters.ts`      | The 6 flag updaters                                                         |
-| `*.spec.ts`             | One spec per public file, plus a types spec                                 |
+| File                       | Contents                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `models.ts`                | `FlaggedEntityConfig`, `FlagOf`, `FlaggedEntityState`, `FlaggedEntityProps`            |
+| `config.ts`                | `flaggedEntityConfig` and its dev-mode checks                                          |
+| `keys.ts` (internal)       | `getFlaggedEntityKeys(config)`: runtime key names matching the types                   |
+| `helpers.ts` (internal)    | `selectIdOf`, clone/apply helpers shared by updaters                                   |
+| `with-flagged-entities.ts` | `withFlaggedEntities` (`withState` + `withComputed`); replaces the scaffold's contents |
+| `entity-updaters.ts`       | The 16 entity updaters                                                                 |
+| `flag-updaters.ts`         | The 6 flag updaters                                                                    |
+| `*.spec.ts`                | One spec per public file, plus a types spec                                            |
 
-`with-flagged-entities.ts` (the scaffold) is removed. `src/index.ts` exports the public functions and types listed above.
+The feature stays in `with-flagged-entities.ts`, following the repo's `with-<name>.ts` convention for feature folders (`undo-redo/with-undo-redo.ts`, `storage-sync/with-storage-sync.ts`). Its existing export path in `src/index.ts` is unchanged; the other public functions and types listed above are added there.
 
 **Key derivation.** One function maps a config to its key names and is the only place the naming rules live at runtime: `prefix = collection ?? ''`, then `${prefix}FlaggedEntityMap`, `${prefix}FlaggedIds`, `${prefix}FlaggedEntities`, `${prefix}${Flag}FlagIds`, `${prefix}${Flag}FlagMap`, with the first letter lowercased when the prefix is empty and the flag capitalized otherwise. The types use the same rule through template-literal mapped types.
 
