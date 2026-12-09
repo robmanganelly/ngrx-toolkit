@@ -226,7 +226,7 @@ patchState(store, removeAllFlaggedEntities(todoConfig));
 
 ## Flag Updaters
 
-`flagEntities()`, `unflagEntities()`, and `toggleEntityFlag()` accept a single id, a list of ids, or a predicate:
+`flagEntities()`, `flagOnlyEntities()`, `unflagEntities()`, and `toggleEntityFlag()` accept a single id, a list of ids, or a predicate:
 
 ```typescript
 patchState(store, flagEntities('selected', 1, todoConfig));
@@ -243,6 +243,14 @@ Sets a flag. Entities that already have it are skipped:
 
 ```typescript
 patchState(store, flagEntities('dirty', 1, todoConfig));
+```
+
+### flagOnlyEntities()
+
+Sets a flag on exactly the given entities and clears it on all others, in a single state change. Use it when a whole selection is replaced at once:
+
+```typescript
+patchState(store, flagOnlyEntities('selected', [1, 2], todoConfig));
 ```
 
 ### unflagEntities()
@@ -321,7 +329,7 @@ Libraries like TanStack Table let you own their state: you pass the current valu
 import { computed } from '@angular/core';
 import { patchState, signalStore, withComputed, withMethods } from '@ngrx/signals';
 import type { RowSelectionState } from '@tanstack/angular-table';
-import { flagEntities, unflagAllEntities, withFlaggedEntities } from '@ngrx-toolkit/core';
+import { flagOnlyEntities, withFlaggedEntities } from '@ngrx-toolkit/core';
 
 export const TodoStore = signalStore(
   { providedIn: 'root' },
@@ -332,10 +340,10 @@ export const TodoStore = signalStore(
   withMethods((store) => ({
     setRowSelection(change: RowSelectionState | ((old: RowSelectionState) => RowSelectionState)) {
       const selection = typeof change === 'function' ? change(store.rowSelection()) : change;
-      const ids = Object.keys(selection)
-        .filter((id) => selection[id])
-        .map(Number);
-      patchState(store, unflagAllEntities('selected', todoConfig), flagEntities('selected', ids, todoConfig));
+      patchState(
+        store,
+        flagOnlyEntities('selected', (todo) => selection[todo.id], todoConfig),
+      );
     },
   })),
 );
@@ -353,7 +361,7 @@ readonly table = injectTable(() => ({
 }));
 ```
 
-TanStack Table identifies rows by string ids, so `setRowSelection()` converts them back to numbers before flagging (see [Pass ids as stored](#interop-and-notes)). The rest of your app keeps using `todoSelectedFlagIds()` and `todoSelectedFlagMap()`, and removing a todo deselects its row automatically.
+TanStack Table keys its selection by string row ids. `setRowSelection()` reads that record with each todo's id from a predicate, so no id conversion is needed, and `flagOnlyEntities()` replaces the selection in one state change. The rest of your app keeps using `todoSelectedFlagIds()` and `todoSelectedFlagMap()`, and removing a todo deselects its row automatically.
 
 ## Interop and Notes
 

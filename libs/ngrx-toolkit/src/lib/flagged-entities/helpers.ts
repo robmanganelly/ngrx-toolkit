@@ -398,6 +398,25 @@ export function flagIds(
     : {};
 }
 
+/**
+ * Leaves the flag on exactly `ids` (resolved by {@link resolveEntityIds}).
+ * Returns `{}` when they are already the flagged set.
+ */
+export function replaceFlagIds(
+  state: FlaggedEntityStateRecord,
+  flagIdsKey: string,
+  ids: EntityId[],
+): FlaggedEntityStateRecord {
+  const currentIds: EntityId[] = state[flagIdsKey];
+  if (currentIds.length === ids.length) {
+    const nextIds = new Set(ids);
+    if (currentIds.every((id) => nextIds.has(id))) {
+      return {};
+    }
+  }
+  return { [flagIdsKey]: ids };
+}
+
 export function unflagIds(
   state: FlaggedEntityStateRecord,
   flagIdsKey: string,
