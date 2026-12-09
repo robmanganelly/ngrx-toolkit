@@ -21,7 +21,7 @@ type Updater<Config> = PartialStateUpdater<FlaggedEntityState<Config>>;
 function asUpdater<Config>(
   update: (state: object) => Record<string, unknown>,
 ): Updater<Config> {
-  return update as Updater<Config>;
+  return update as unknown as Updater<Config>;
 }
 
 type Target<Config> =

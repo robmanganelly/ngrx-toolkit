@@ -322,7 +322,10 @@ function resolveFlagTarget(target: FlagTarget, draft: Draft): EntityId[] {
   if (typeof target === 'function') {
     return draft.ids.filter((id) => target(draft.entityMap[id]));
   }
-  return Array.isArray(target) ? [...target] : [target];
+  if (Array.isArray(target)) {
+    return [...target];
+  }
+  return [target as EntityId];
 }
 
 function flagIndex(keys: FlaggedEntityKeyNames, flag: string): number {
