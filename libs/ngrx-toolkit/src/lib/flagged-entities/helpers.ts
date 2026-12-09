@@ -8,6 +8,10 @@ import {
 import { isDevMode } from '../immutable-state/is-dev-mode';
 import { FlaggedEntityStateKeys } from './keys';
 
+// Entity presence is checked with `Object.hasOwn(entityMap, id)`, not with
+// `entityMap[id]` or `id in entityMap`, so ids such as `constructor` or
+// `toString` are not mistaken for entities inherited from Object.prototype.
+
 export type FlaggedEntityStateRecord = Record<string, any>;
 
 export type EntityTarget =
@@ -21,14 +25,6 @@ export function getEntityIdSelector(config: {
   selectId?: SelectEntityId<never>;
 }): SelectEntityId<any> {
   return (config.selectId ?? defaultSelectId) as SelectEntityId<any>;
-}
-
-/**
- * Own-property check, so ids such as `constructor` or `toString` are not
- * mistaken for entities.
- */
-function hasEntity(entityMap: EntityMap<unknown>, id: EntityId): boolean {
-  return Object.hasOwn(entityMap, id);
 }
 
 /** Whether `changes` has an own key that `entity` lacks or holds with another value. */
@@ -73,7 +69,7 @@ export function resolveEntityIds(
   const resolved: EntityId[] = [];
   const seen = new Set<EntityId>();
   for (const id of ids) {
-    if (!hasEntity(entityMap, id) || seen.has(id)) {
+    if (!Object.hasOwn(entityMap, id) || seen.has(id)) {
       continue;
     }
     const entityId = selectId(entityMap[id]);
@@ -138,7 +134,7 @@ export function addEntities(
 
   for (const entity of entities) {
     const id = selectId(entity);
-    if (hasEntity(nextEntityMap ?? entityMap, id)) {
+    if (Object.hasOwn(nextEntityMap ?? entityMap, id)) {
       continue;
     }
     nextEntityMap ??= { ...entityMap };
@@ -171,7 +167,7 @@ export function setEntities(
   for (const entity of entities) {
     const id = selectId(entity);
     const currentMap = nextEntityMap ?? entityMap;
-    if (hasEntity(currentMap, id)) {
+    if (Object.hasOwn(currentMap, id)) {
       const existing = currentMap[id];
       if (
         existing === entity ||
@@ -218,7 +214,7 @@ export function replaceEntities(
   const nextIds: EntityId[] = [];
   for (const entity of entities) {
     const id = selectId(entity);
-    if (!hasEntity(nextEntityMap, id)) {
+    if (!Object.hasOwn(nextEntityMap, id)) {
       nextIds.push(id);
     }
     nextEntityMap[id] = entity;
@@ -245,7 +241,7 @@ export function replaceEntities(
   }
   for (const flagIdsKey of keys.flagIdsKeys) {
     const flagIds: EntityId[] = state[flagIdsKey];
-    const keptIds = flagIds.filter((id) => hasEntity(nextEntityMap, id));
+    const keptIds = flagIds.filter((id) => Object.hasOwn(nextEntityMap, id));
     if (keptIds.length !== flagIds.length) {
       result[flagIdsKey] = keptIds;
     }
@@ -331,7 +327,7 @@ function assertUniqueIdsAfterMoves(
     const newId = String(move.newId);
     if (
       landedIds.has(newId) ||
-      (hasEntity(entityMap, move.newId) && !vacatedIds.has(newId))
+      (Object.hasOwn(entityMap, move.newId) && !vacatedIds.has(newId))
     ) {
       throw new Error(
         `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "${move.id}" to id "${move.newId}": that id is already in the collection.`,
