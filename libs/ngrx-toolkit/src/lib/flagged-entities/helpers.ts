@@ -65,6 +65,8 @@ export function resolveEntityIds(
     );
   }
 
+  // EntityId is a primitive, so an object here is the id array. Array.isArray
+  // would not narrow `readonly EntityId[]` out of the union.
   const ids: readonly EntityId[] =
     typeof target === 'object' ? target : [target];
   const resolved: EntityId[] = [];
