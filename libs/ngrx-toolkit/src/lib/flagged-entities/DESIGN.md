@@ -73,12 +73,12 @@ export function flaggedEntityConfig<Config extends FlaggedEntityConfig<any, any,
 
 Like NgRx's `entityConfig`, it returns its argument unchanged and exists to carry the types. The same object goes to the feature and, as the last argument, to every updater.
 
-| Field        | Required | Type                               | Notes                                                                 |
-| ------------ | -------- | ---------------------------------- | --------------------------------------------------------------------- |
-| `entity`     | yes      | `E` (pass `type<E>()`)             | Type carrier; `undefined` at runtime.                                 |
-| `flags`      | yes      | `readonly [F, ...F[]]`             | Const type parameter. Non-empty, closed list of camelCase names.      |
-| `collection` | no       | `C extends string`                 | Prefix for every member. Omitted means unprefixed. `''` is not valid. |
-| `selectId`   | no       | `(entity: NoInfer<E>) => EntityId` | Required at the type level when `E` has no `id: EntityId`.            |
+| Field        | Required | Type                         | Notes                                                                 |
+| ------------ | -------- | ---------------------------- | --------------------------------------------------------------------- |
+| `entity`     | yes      | `E` (pass `type<E>()`)       | Type carrier; `undefined` at runtime.                                 |
+| `flags`      | yes      | `readonly [F, ...F[]]`       | Const type parameter. Non-empty, closed list of camelCase names.      |
+| `collection` | no       | `C extends string`           | Prefix for every member. Omitted means unprefixed. `''` is not valid. |
+| `selectId`   | no       | `SelectEntityId<NoInfer<E>>` | Required at the type level when `E` has no `id: EntityId`.            |
 
 Overloads cover the four combinations of `collection` / `selectId` present or absent, so `C` stays a literal and a missing `selectId` is a compile error for entities without `id`.
 
@@ -88,15 +88,15 @@ Dev-mode checks in `flaggedEntityConfig` (and again in `withFlaggedEntities`, fo
 
 Shown for `collection: 'todo'` and flags `selected`, `dirty`. Without a collection the prefix is dropped and the next letter is lowercase (`flaggedEntityMap`, `flaggedIds`, `flaggedEntities`, `selectedFlagIds`, `selectedFlagMap`). Any member ending in `Map` is a record.
 
-| Member                 | Kind     | Type                             | Meaning                                 |
-| ---------------------- | -------- | -------------------------------- | --------------------------------------- |
-| `todoFlaggedEntityMap` | state    | `Record<EntityId, Todo>`         | Every entity by id                      |
-| `todoFlaggedIds`       | state    | `EntityId[]`                     | Every id, in collection order           |
-| `todoSelectedFlagIds`  | state    | `EntityId[]`                     | Ids with the flag; order unspecified    |
-| `todoDirtyFlagIds`     | state    | `EntityId[]`                     | Ids with the flag; order unspecified    |
-| `todoFlaggedEntities`  | computed | `Signal<Todo[]>`                 | `flaggedIds.map((id) => entityMap[id])` |
-| `todoSelectedFlagMap`  | computed | `Signal<Record<EntityId, Todo>>` | Subset of the entity map with the flag  |
-| `todoDirtyFlagMap`     | computed | `Signal<Record<EntityId, Todo>>` | Subset of the entity map with the flag  |
+| Member                 | Kind     | Type                      | Meaning                                 |
+| ---------------------- | -------- | ------------------------- | --------------------------------------- |
+| `todoFlaggedEntityMap` | state    | `EntityMap<Todo>`         | Every entity by id                      |
+| `todoFlaggedIds`       | state    | `EntityId[]`              | Every id, in collection order           |
+| `todoSelectedFlagIds`  | state    | `EntityId[]`              | Ids with the flag; order unspecified    |
+| `todoDirtyFlagIds`     | state    | `EntityId[]`              | Ids with the flag; order unspecified    |
+| `todoFlaggedEntities`  | computed | `Signal<Todo[]>`          | `flaggedIds.map((id) => entityMap[id])` |
+| `todoSelectedFlagMap`  | computed | `Signal<EntityMap<Todo>>` | Subset of the entity map with the flag  |
+| `todoDirtyFlagMap`     | computed | `Signal<EntityMap<Todo>>` | Subset of the entity map with the flag  |
 
 Naming rules:
 
@@ -122,7 +122,7 @@ Every updater preserves these:
 
 ## Updaters
 
-Every updater is a standalone function returning `PartialStateUpdater<FlaggedEntityState<Config>>`, applied with `patchState`, with the config last. Several can run in one `patchState`; each sees the state produced by the previous one. Below, `E` is the entity type, `Id` is `EntityId`, `F` is `FlagOf<Config>`, and `Changes` is `Partial<E> | ((entity: E) => Partial<E>)`.
+Every updater is a standalone function returning `PartialStateUpdater<FlaggedEntityState<Config>>`, applied with `patchState`, with the config last. Several can run in one `patchState`; each sees the state produced by the previous one. Below, `E` is the entity type, `Id` is `EntityId`, `F` is `FlagOf<Config>`, and `Changes` is NgRx's `EntityChanges<E>` (`Partial<E> | ((entity: E) => Partial<E>)`).
 
 ### Entity updaters
 
@@ -181,7 +181,7 @@ export type FlaggedEntityConfig<
   entity: E;
   flags: readonly [F, ...F[]];
   collection?: C;
-  selectId?: (entity: E) => EntityId;
+  selectId?: SelectEntityId<E>;
 };
 
 // Union of the declared flag names.
@@ -229,6 +229,23 @@ The feature has no input requirements and adds no methods.
 | `*.spec.ts`                | One spec per public file, plus a types spec                                            |
 
 The feature stays in `with-flagged-entities.ts`, following the repo's `with-<name>.ts` convention for feature folders (`undo-redo/with-undo-redo.ts`, `storage-sync/with-storage-sync.ts`). Its existing export path in `src/index.ts` is unchanged; the other public functions and types listed above are added there.
+
+**Reuse from `@ngrx/signals`.** The updaters, key derivation and helpers are our own code; NgRx's updaters are not called or wrapped, so the behavior described here does not depend on NgRx internals. We reuse public NgRx types where they fit, so their meaning stays in step with NgRx:
+
+| From `@ngrx/signals/entities` | Used for                                       |
+| ----------------------------- | ---------------------------------------------- |
+| `EntityId`                    | Every id                                       |
+| `EntityMap<E>`                | `{prefix}FlaggedEntityMap` and every `FlagMap` |
+| `SelectEntityId<E>`           | `selectId` in the config                       |
+| `EntityChanges<E>`            | `changes` in the update updaters               |
+
+| From `@ngrx/signals`                                                                          | Used for                    |
+| --------------------------------------------------------------------------------------------- | --------------------------- |
+| `PartialStateUpdater`                                                                         | Every updater's return type |
+| `SignalStoreFeature`, `EmptyFeatureResult`, `signalStoreFeature`, `withState`, `withComputed` | The feature                 |
+| `type`                                                                                        | The `entity` type carrier   |
+
+`EntityState`, `NamedEntityState` and `EntityProps` are not reused: they generate `entityMap` / `ids` names, which this feature deliberately avoids. No NgRx internal types are copied, so `shared/signal-store-models.ts` is not involved. All of the above has been public since before v20, so the feature can be backported to older branches without changes.
 
 **Key derivation.** One function maps a config to its key names and is the only place the naming rules live at runtime: `prefix = collection ?? ''`, then `${prefix}FlaggedEntityMap`, `${prefix}FlaggedIds`, `${prefix}FlaggedEntities`, `${prefix}${Flag}FlagIds`, `${prefix}${Flag}FlagMap`, with the first letter lowercased when the prefix is empty and the flag capitalized otherwise. The types use the same rule through template-literal mapped types.
 
