@@ -429,14 +429,39 @@ describe('entity ids', () => {
     return store;
   }
 
-  it('resolves a string id to the numeric id it addresses', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('ignores an id that matches only after string conversion, and warns in dev mode', () => {
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     const store = setup();
-    patchState(store, flagEntities('selected', ['1', 2], config));
+
+    patchState(
+      store,
+      flagEntities('selected', ['1', 2], config),
+      removeFlaggedEntity('2', config),
+      updateFlaggedEntity({ id: '1', changes: { title: 'x' } }, config),
+    );
+
+    expect(store.flaggedIds()).toEqual([1, 2]);
+    expect(store.flaggedEntityMap()[1].title).toBe('a');
+    expect(store.selectedFlagIds()).toEqual([2]);
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledWith(
+      '@ngrx-toolkit/core: withFlaggedEntities ignored id "1" (string): the entity\'s id is "1" (number). Pass ids exactly as stored.',
+    );
+  });
+
+  it('ignores it without a warning in production mode', () => {
+    jest.spyOn(devMode, 'isDevMode').mockReturnValue(false);
+    const warn = jest.spyOn(console, 'warn');
+    const store = setup();
 
     patchState(store, removeFlaggedEntity('1', config));
 
-    expect(store.flaggedIds()).toEqual([2]);
-    expect(store.selectedFlagIds()).toEqual([2]);
+    expect(store.flaggedIds()).toEqual([1, 2]);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('treats ids named after Object.prototype members as ordinary ids', () => {

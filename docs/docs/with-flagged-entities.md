@@ -61,7 +61,7 @@ store
   .map((id) => store.todoDirtyFlagMap()[id]);
 ```
 
-Ids are `EntityId` (`string | number`). They are not narrowed to the `selectId` return type. Updaters resolve an id through the entity map, so `'1'` addresses the entity with id `1`.
+Ids are `EntityId` (`string | number`). They are not narrowed to the `selectId` return type. Pass ids exactly as stored: `'1'` does not address an entity whose id is `1`. Such an id is ignored, and dev mode logs a warning.
 
 State is public, and `protectedState` (the Signal Store default) still blocks writes from outside the store. The updaters are the supported way to change this state. A raw `patchState` on these keys can break the invariants the updaters maintain.
 

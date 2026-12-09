@@ -46,8 +46,9 @@ function hasChanges(entity: object, changes: object): boolean {
 
 /**
  * Resolves a target to the ids of entities in the collection, without
- * repeats. Ids are taken from the entities themselves, so `'1'` resolves to
- * `1` when that is how the entity's id is stored. Predicates run in
+ * repeats. Ids match exactly as stored, as in `@ngrx/signals/entities`: an id
+ * that reaches an entity only after string conversion (`'1'` for `1`) is
+ * ignored like an absent id, with a warning in dev mode. Predicates run in
  * collection order.
  */
 export function resolveEntityIds(
@@ -69,16 +70,26 @@ export function resolveEntityIds(
   const resolved: EntityId[] = [];
   const seen = new Set<EntityId>();
   for (const id of ids) {
-    if (!hasEntity(entityMap, id)) {
+    if (!hasEntity(entityMap, id) || seen.has(id)) {
       continue;
     }
     const entityId = selectId(entityMap[id]);
-    if (!seen.has(entityId)) {
-      seen.add(entityId);
-      resolved.push(entityId);
+    if (entityId !== id) {
+      warnIdMismatch(id, entityId);
+      continue;
     }
+    seen.add(id);
+    resolved.push(id);
   }
   return resolved;
+}
+
+function warnIdMismatch(id: EntityId, entityId: EntityId): void {
+  if (isDevMode()) {
+    console.warn(
+      `@ngrx-toolkit/core: withFlaggedEntities ignored id "${id}" (${typeof id}): the entity's id is "${entityId}" (${typeof entityId}). Pass ids exactly as stored.`,
+    );
+  }
 }
 
 /** Flag-id slices that still contain one of `removedIds`, without them. */

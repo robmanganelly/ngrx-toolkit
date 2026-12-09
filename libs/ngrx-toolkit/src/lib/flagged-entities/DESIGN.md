@@ -109,7 +109,7 @@ State is public, as in `withEntities`. `protectedState` (on by default) blocks w
 
 There is no per-flag entity list. Flagged entities in collection order: `todoFlaggedIds().filter((id) => todoDirtyFlagMap()[id])`. Ids are arrays, not `Set`s; callers build a `Set` for set logic.
 
-Ids are typed `EntityId` (`string | number`) everywhere, as in NgRx. They are not narrowed to the `selectId` return type. An id passed to an updater is resolved through the entity map to the id its entity has, so `'1'` addresses the entity with id `1`, and `ids` and every `FlagIds` only ever hold those resolved ids.
+Ids are typed `EntityId` (`string | number`) everywhere, as in NgRx. They are not narrowed to the `selectId` return type. Ids passed to updaters must match the stored ids exactly (`===`), as in NgRx. An id that reaches an entity only after string conversion (`'1'` when the stored id is `1`) is ignored like an absent id, and dev mode logs a warning. Converting external ids, such as route params, is the caller's job.
 
 ## Invariants
 
