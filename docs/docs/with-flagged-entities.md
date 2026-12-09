@@ -137,7 +137,11 @@ export const TodoStore = signalStore(
 );
 ```
 
-Updaters can be combined in one `patchState`. They run in order, and each one sees the result of the previous one, so `rename()` above updates the todo and marks it dirty in a single state change.
+Updaters can be combined in one `patchState`. They run in order, and each one sees the result of the previous one, so `rename()` above updates the todo and marks it dirty in a single state change. The same goes for an entity you just added, which you can flag right away:
+
+```typescript
+patchState(store, addFlaggedEntity(todo, todoConfig), flagEntities('dirty', todo.id, todoConfig));
+```
 
 ## Entity Updaters
 
@@ -354,7 +358,7 @@ TanStack Table identifies rows by string ids, so `setRowSelection()` converts th
 ## Interop and Notes
 
 - **`setAll` or `refreshAll`**: Use `setAllFlaggedEntities()` when the data is a different dataset, for example after switching projects. Use `refreshAllFlaggedEntities()` when you reload the same data and want to keep selections. `refreshAll` keeps every flag, including `dirty`, which a reload can make outdated. Clear such flags in the same `patchState`, as `reload()` does in the example above.
-- **Ids not in the collection**: Flag updaters, updates, and removals ignore ids that are not in the collection. This is why flagging an entity right after adding it in the same `patchState` works.
+- **Ids not in the collection**: Flag updaters, updates, and removals skip ids that are not in the collection. `flagEntities('selected', 99, todoConfig)` does nothing if there is no todo with id `99`.
 - **Pass ids as stored**: Ids are compared exactly. If your ids are numbers, `'1'` does not address the entity with id `1`, so convert ids from route params or inputs first (`+params.id`). In dev mode, a warning tells you when an id only matched after such a conversion.
 - **Changing an id**: With the default `selectId`, the compiler does not let `changes` contain `id`. With a custom `selectId`, an update that changes the id moves the entity to the new id. It keeps its position and loses its flags, and dev mode logs a warning. If the new id is already taken, the updater throws, in production too, and nothing from that `patchState` is applied. Swapping the ids of two entities in one `updateFlaggedEntities()` call is fine.
 - **No needless notifications**: An updater that changes nothing leaves the state untouched, so signals and effects reading it are not notified.
