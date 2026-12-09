@@ -45,6 +45,39 @@ export {
 export { emptyFeature, withConditional } from './lib/with-conditional';
 export { withFeatureFactory } from './lib/with-feature-factory';
 
+export { flaggedEntityConfig } from './lib/flagged-entities/config';
+export {
+  addFlaggedEntities,
+  addFlaggedEntity,
+  prependFlaggedEntities,
+  prependFlaggedEntity,
+  refreshAllFlaggedEntities,
+  removeAllFlaggedEntities,
+  removeFlaggedEntities,
+  removeFlaggedEntity,
+  setAllFlaggedEntities,
+  setFlaggedEntities,
+  setFlaggedEntity,
+  updateAllFlaggedEntities,
+  updateFlaggedEntities,
+  updateFlaggedEntity,
+  upsertFlaggedEntities,
+  upsertFlaggedEntity,
+} from './lib/flagged-entities/entity-updaters';
+export {
+  clearAllFlags,
+  flagAllEntities,
+  flagEntities,
+  toggleEntityFlag,
+  unflagAllEntities,
+  unflagEntities,
+} from './lib/flagged-entities/flag-updaters';
+export type {
+  FlagOf,
+  FlaggedEntityConfig,
+  FlaggedEntityProps,
+  FlaggedEntityState,
+} from './lib/flagged-entities/models';
 export { withFlaggedEntities } from './lib/flagged-entities/with-flagged-entities';
 export * from './lib/mutation/rx-mutation';
 export * from './lib/with-entity-resources';
