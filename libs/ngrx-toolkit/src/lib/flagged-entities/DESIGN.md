@@ -1,6 +1,6 @@
 # withFlaggedEntities — design
 
-Status: design complete, ready to implement. The exported `withFlaggedEntities` is still a no-op scaffold.
+Status: implemented. Consumer documentation is in `docs/docs/with-flagged-entities.md`.
 
 ## Summary
 
@@ -68,25 +68,26 @@ export const TodoStore = signalStore(
 ## Config
 
 ```ts
-export function flaggedEntityConfig<Config extends FlaggedEntityConfig<any, any, any>>(config: Config): Config;
+export function flaggedEntityConfig<Entity extends { id: EntityId }, const Flags extends readonly [string, ...string[]]>(config: { entity: Entity; flags: Flags & ValidFlagNames<Flags> }): { entity: Entity; flags: Flags };
+// ...plus overloads with `selectId`, with `collection`, and with both
 ```
 
 Like NgRx's `entityConfig`, it returns its argument unchanged and exists to carry the types. The same object goes to the feature and, as the last argument, to every updater.
 
-| Field        | Required | Type                         | Notes                                                                 |
-| ------------ | -------- | ---------------------------- | --------------------------------------------------------------------- |
-| `entity`     | yes      | `E` (pass `type<E>()`)       | Type carrier; `undefined` at runtime.                                 |
-| `flags`      | yes      | `readonly [F, ...F[]]`       | Const type parameter. Non-empty, closed list of camelCase names.      |
-| `collection` | no       | `C extends string`           | Prefix for every member. Omitted means unprefixed. `''` is not valid. |
-| `selectId`   | no       | `SelectEntityId<NoInfer<E>>` | Required at the type level when `E` has no `id: EntityId`.            |
+| Field        | Required | Type                         | Notes                                                                                       |
+| ------------ | -------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
+| `entity`     | yes      | `E` (pass `type<E>()`)       | Type carrier; `undefined` at runtime.                                                       |
+| `flags`      | yes      | `readonly [F, ...F[]]`       | Const type parameter. Non-empty, closed list. Each name matches `/^[a-z$][a-zA-Z0-9_$]*$/`. |
+| `collection` | no       | `C extends string`           | Prefix for every member. Omitted means unprefixed. `''` is not valid.                       |
+| `selectId`   | no       | `SelectEntityId<NoInfer<E>>` | Required at the type level when `E` has no `id: EntityId`.                                  |
 
-Overloads cover the four combinations of `collection` / `selectId` present or absent, so `C` stays a literal and a missing `selectId` is a compile error for entities without `id`.
+Overloads cover the four combinations of `collection` / `selectId` present or absent, so `C` stays a literal and a missing `selectId` is a compile error for entities without `id`. `ValidFlagNames` rejects a leading uppercase letter (`Selected` and `selected` would generate the same members) and a leading `_` (NgRx would make the member private only when there is no collection) at compile time.
 
-Dev-mode checks in `flaggedEntityConfig` (and again in `withFlaggedEntities`, for configs built by hand): `flags` is non-empty, has no duplicates, and each name is a valid identifier; `collection`, if given, is non-empty. Violations throw.
+Dev-mode checks in `flaggedEntityConfig` (and again in `withFlaggedEntities`, for configs built by hand): `flags` is non-empty, has no duplicates, and each name matches the regex above; `collection`, if given, is non-empty. Violations throw. `collection` is not matched against the regex: a leading `_` is a deliberate way to make the whole collection private.
 
 ## Members
 
-Shown for `collection: 'todo'` and flags `selected`, `dirty`. Without a collection the prefix is dropped and the next letter is lowercase (`flaggedEntityMap`, `flaggedIds`, `flaggedEntities`, `selectedFlagIds`, `selectedFlagMap`). Any member ending in `Map` is a record.
+Shown for `collection: 'todo'` and flags `selected`, `dirty`. Without a collection the prefix is dropped (`flaggedEntityMap`, `flaggedIds`, `flaggedEntities`, `selectedFlagIds`, `selectedFlagMap`). Any member ending in `Map` is a record.
 
 | Member                 | Kind     | Type                      | Meaning                                 |
 | ---------------------- | -------- | ------------------------- | --------------------------------------- |
@@ -126,24 +127,24 @@ Every updater is a standalone function returning `PartialStateUpdater<FlaggedEnt
 
 ### Entity updaters
 
-| Updater                     | Arguments                                                                       | Entities                                                                       | Flags                                           |
-| --------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `addFlaggedEntity`          | `(entity: E, config)`                                                           | Append. No-op if the id exists.                                                | New entity starts unflagged.                    |
-| `addFlaggedEntities`        | `(entities: E[], config)`                                                       | Append each. Existing ids, and repeats within the input, skipped (first wins). | New entities start unflagged.                   |
-| `prependFlaggedEntity`      | `(entity: E, config)`                                                           | Insert at the start. No-op if the id exists.                                   | New entity starts unflagged.                    |
-| `prependFlaggedEntities`    | `(entities: E[], config)`                                                       | Insert at the start, keeping input order. Existing ids and repeats skipped.    | New entities start unflagged.                   |
-| `setFlaggedEntity`          | `(entity: E, config)`                                                           | Add, or replace whole in place.                                                | Kept on replace.                                |
-| `setFlaggedEntities`        | `(entities: E[], config)`                                                       | Add or replace each. Repeats within the input: last wins.                      | Kept on replace.                                |
-| `setAllFlaggedEntities`     | `(entities: E[], config)`                                                       | Replace the collection (new dataset). Repeats: last wins.                      | **All flags cleared.**                          |
-| `refreshAllFlaggedEntities` | `(entities: E[], config)`                                                       | Replace the collection (same dataset, reloaded).                               | **Kept for ids still present**; others dropped. |
-| `upsertFlaggedEntity`       | `(entity: E, config)`                                                           | Add, or shallow-merge into the existing entity.                                | Kept.                                           |
-| `upsertFlaggedEntities`     | `(entities: E[], config)`                                                       | Add or merge each.                                                             | Kept.                                           |
-| `updateFlaggedEntity`       | `({ id: Id; changes: Changes }, config)`                                        | Shallow-merge into one entity. No-op if the id is absent.                      | Kept.                                           |
-| `updateFlaggedEntities`     | `({ ids: Id[]; changes } \| { predicate: (e: E) => boolean; changes }, config)` | Merge into matches.                                                            | Kept.                                           |
-| `updateAllFlaggedEntities`  | `(changes: Changes, config)`                                                    | Merge into every entity.                                                       | Kept.                                           |
-| `removeFlaggedEntity`       | `(id: Id, config)`                                                              | Remove one. No-op if absent.                                                   | Removed from every flag in the same write.      |
-| `removeFlaggedEntities`     | `(ids: Id[] \| ((e: E) => boolean), config)`                                    | Remove matches.                                                                | Removed from every flag in the same write.      |
-| `removeAllFlaggedEntities`  | `(config)`                                                                      | Empty the collection.                                                          | All flags cleared.                              |
+| Updater                     | Arguments                                                                                | Entities                                                                       | Flags                                           |
+| --------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `addFlaggedEntity`          | `(entity: E, config)`                                                                    | Append. No-op if the id exists.                                                | New entity starts unflagged.                    |
+| `addFlaggedEntities`        | `(entities: readonly E[], config)`                                                       | Append each. Existing ids, and repeats within the input, skipped (first wins). | New entities start unflagged.                   |
+| `prependFlaggedEntity`      | `(entity: E, config)`                                                                    | Insert at the start. No-op if the id exists.                                   | New entity starts unflagged.                    |
+| `prependFlaggedEntities`    | `(entities: readonly E[], config)`                                                       | Insert at the start, keeping input order. Existing ids and repeats skipped.    | New entities start unflagged.                   |
+| `setFlaggedEntity`          | `(entity: E, config)`                                                                    | Add, or replace whole in place.                                                | Kept on replace.                                |
+| `setFlaggedEntities`        | `(entities: readonly E[], config)`                                                       | Add or replace each. Repeats within the input: last wins.                      | Kept on replace.                                |
+| `setAllFlaggedEntities`     | `(entities: readonly E[], config)`                                                       | Replace the collection (new dataset). Repeats: last wins.                      | **All flags cleared.**                          |
+| `refreshAllFlaggedEntities` | `(entities: readonly E[], config)`                                                       | Replace the collection (same dataset, reloaded).                               | **Kept for ids still present**; others dropped. |
+| `upsertFlaggedEntity`       | `(entity: E, config)`                                                                    | Add, or shallow-merge into the existing entity.                                | Kept.                                           |
+| `upsertFlaggedEntities`     | `(entities: readonly E[], config)`                                                       | Add or merge each.                                                             | Kept.                                           |
+| `updateFlaggedEntity`       | `({ id: Id; changes: Changes }, config)`                                                 | Shallow-merge into one entity. No-op if the id is absent.                      | Kept.                                           |
+| `updateFlaggedEntities`     | `({ ids: readonly Id[]; changes } \| { predicate: (e: E) => boolean; changes }, config)` | Merge into matches. A repeated id is updated once.                             | Kept.                                           |
+| `updateAllFlaggedEntities`  | `(changes: Changes, config)`                                                             | Merge into every entity.                                                       | Kept.                                           |
+| `removeFlaggedEntity`       | `(id: Id, config)`                                                                       | Remove one. No-op if absent.                                                   | Removed from every flag in the same write.      |
+| `removeFlaggedEntities`     | `(ids: readonly Id[] \| ((e: E) => boolean), config)`                                    | Remove matches.                                                                | Removed from every flag in the same write.      |
+| `removeAllFlaggedEntities`  | `(config)`                                                                               | Empty the collection.                                                          | All flags cleared.                              |
 
 `refreshAllFlaggedEntities` keeps every flag, including ones like `dirty` that a reload may make untrue. Docs show clearing such a flag in the same `patchState`.
 
@@ -151,10 +152,11 @@ Every updater is a standalone function returning `PartialStateUpdater<FlaggedEnt
 
 - With the default `selectId` (`entity.id`), `changes` cannot contain `id` at the type level (`Partial<Omit<E, 'id'>>`).
 - With a custom `selectId` the key cannot be expressed in the type. At runtime, if `selectId(updated)` differs from the old id, the entity is moved to the new id (keeping its position in `flaggedIds`) and its flags are dropped. In dev mode this also logs a warning.
+- The updater checks the ids that result from every move in that call. If they are not unique, it throws `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "<old>" to id "<new>": that id is already in the collection.`, in production as well as dev mode. A throw cancels the whole `patchState`, so no slice changes. A move onto an id that another move in the same call vacates is allowed, so two entities can swap ids; both lose their flags.
 
 ### Flag updaters
 
-`Target` is `Id | Id[] | ((entity: E) => boolean)`. Predicates run against the entities in the accumulated state.
+`Target` is `Id | readonly Id[] | ((entity: E) => boolean)`. Predicates run against the entities in the accumulated state.
 
 | Updater             | Arguments                   | Behavior                                                                                                                                                                   |
 | ------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -173,63 +175,60 @@ The "not in the collection" check reads the state accumulated so far in the same
 Exported from `@ngrx-toolkit/core`:
 
 ```ts
-// The config shape accepted by flaggedEntityConfig and withFlaggedEntities.
-export type FlaggedEntityConfig<
-  E,
-  F extends string,
-  C extends string | undefined = undefined,
-> = {
-  entity: E;
-  flags: readonly [F, ...F[]];
-  collection?: C;
-  selectId?: SelectEntityId<E>;
+// The config shape accepted by withFlaggedEntities and the updaters.
+export type FlaggedEntityConfig<Entity, Flag extends string, Collection extends string | undefined = undefined> = {
+  entity: Entity;
+  flags: readonly [Flag, ...Flag[]];
+  collection?: Collection;
+  selectId?: SelectEntityId<Entity>;
 };
 
 // Union of the declared flag names.
-export type FlagOf<Config> = /* Config['flags'][number] */;
+export type FlagOf<Config extends AnyFlaggedEntityConfig> = Config['flags'][number];
 
 // The state slices, keyed per the naming rules.
-export type FlaggedEntityState<Config> = /* entity map, ids, one FlagIds per flag */;
+export type FlaggedEntityState<Config extends AnyFlaggedEntityConfig>;
 
 // The computed members.
-export type FlaggedEntityProps<Config> = /* flaggedEntities, one FlagMap per flag */;
+export type FlaggedEntityProps<Config extends AnyFlaggedEntityConfig>;
 ```
 
-`FlaggedEntityState` and `FlaggedEntityProps` let downstream features require a flagged collection as input, for example `signalStoreFeature({ state: type<FlaggedEntityState<typeof todoConfig>>() }, ...)`. Internal helper types and functions (key derivation, cloning) are not exported.
+`AnyFlaggedEntityConfig` is the widest config shape (`selectId?: SelectEntityId<never>`, so any selector fits) and constrains every public function. It is not exported.
+
+`FlaggedEntityState` and `FlaggedEntityProps` let downstream features require a flagged collection as input, for example `signalStoreFeature({ state: type<FlaggedEntityState<typeof todoConfig>>() }, ...)`. Internal helper types and functions (key derivation, id resolution, the write helpers) are not exported.
 
 Feature signature:
 
 ```ts
-export function withFlaggedEntities<Config extends FlaggedEntityConfig<any, any, any>>(
+export function withFlaggedEntities<Config extends AnyFlaggedEntityConfig>(
   config: Config,
 ): SignalStoreFeature<
   EmptyFeatureResult,
-  {
+  EmptyFeatureResult & {
     state: FlaggedEntityState<Config>;
     props: FlaggedEntityProps<Config>;
-    methods: {};
   }
 >;
 ```
 
-The feature has no input requirements and adds no methods.
+The feature has no input requirements and adds no methods. Every public function has typed overloads over a loosely typed implementation, as in `@ngrx/signals/entities`.
 
 ## Implementation notes
 
 **Layout.** Everything lives in `libs/ngrx-toolkit/src/lib/flagged-entities/`:
 
-| File                       | Contents                                                                               |
-| -------------------------- | -------------------------------------------------------------------------------------- |
-| `models.ts`                | `FlaggedEntityConfig`, `FlagOf`, `FlaggedEntityState`, `FlaggedEntityProps`            |
-| `config.ts`                | `flaggedEntityConfig` and its dev-mode checks                                          |
-| `keys.ts` (internal)       | `getFlaggedEntityKeys(config)`: runtime key names matching the types                   |
-| `helpers.ts` (internal)    | `selectIdOf`, clone/apply helpers shared by updaters                                   |
-| `with-flagged-entities.ts` | `withFlaggedEntities` (`withState` + `withComputed`); replaces the scaffold's contents |
-| `entity-updaters.ts`       | The 16 entity updaters                                                                 |
-| `flag-updaters.ts`         | The 7 flag updaters                                                                    |
-| `*.spec.ts`                | One spec per public file, plus a types spec                                            |
+| File                       | Contents                                                                                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `models.ts`                | Public types, plus internal ones: `AnyFlaggedEntityConfig`, `ValidFlagNames`, `FlaggedEntityChanges`, `FlaggedEntityTarget`, `FlaggedEntityUpdater` |
+| `config.ts`                | `flaggedEntityConfig` and `assertFlaggedEntityConfig` (dev-mode checks)                                                                             |
+| `keys.ts` (internal)       | `getFlaggedEntityStateKeys(config)` and `getFlagStateKeys(config, flag)`: runtime key names matching the types                                      |
+| `helpers.ts` (internal)    | `getEntityIdSelector`, `resolveEntityIds`, and the write helpers shared by the updaters                                                             |
+| `with-flagged-entities.ts` | `withFlaggedEntities` (`withState` + `withComputed`)                                                                                                |
+| `entity-updaters.ts`       | The 16 entity updaters                                                                                                                              |
+| `flag-updaters.ts`         | The 7 flag updaters                                                                                                                                 |
+| `*.spec.ts`                | Runtime specs per public file, plus `with-flagged-entities.types.spec.ts`                                                                           |
 
-The feature stays in `with-flagged-entities.ts`, following the repo's `with-<name>.ts` convention for feature folders (`undo-redo/with-undo-redo.ts`, `storage-sync/with-storage-sync.ts`). Its existing export path in `src/index.ts` is unchanged; the other public functions and types listed above are added there.
+The feature lives in `with-flagged-entities.ts`, following the repo's `with-<name>.ts` convention for feature folders (`undo-redo/with-undo-redo.ts`, `storage-sync/with-storage-sync.ts`). `src/index.ts` exports the public functions and types listed above. `capitalize` is reused from `with-data-service`, and dev-mode checks use the `immutable-state/is-dev-mode` wrapper so specs can test production mode.
 
 **Reuse from `@ngrx/signals`.** The updaters, key derivation and helpers are our own code; NgRx's updaters are not called or wrapped, so the behavior described here does not depend on NgRx internals. We reuse public NgRx types where they fit, so their meaning stays in step with NgRx:
 
@@ -248,9 +247,9 @@ The feature stays in `with-flagged-entities.ts`, following the repo's `with-<nam
 
 `EntityState`, `NamedEntityState` and `EntityProps` are not reused: they generate `entityMap` / `ids` names, which this feature deliberately avoids. No NgRx internal types are copied, so `shared/signal-store-models.ts` is not involved. All of the above has been public since before v20, so the feature can be backported to older branches without changes.
 
-**Key derivation.** One function maps a config to its key names and is the only place the naming rules live at runtime: `prefix = collection ?? ''`, then `${prefix}FlaggedEntityMap`, `${prefix}FlaggedIds`, `${prefix}FlaggedEntities`, `${prefix}${Flag}FlagIds`, `${prefix}${Flag}FlagMap`, with the first letter lowercased when the prefix is empty and the flag capitalized otherwise. The types use the same rule through template-literal mapped types.
+**Key derivation.** `keys.ts` is the only place the naming rules live at runtime. Each member has a base name (`flaggedEntityMap`, `flaggedIds`, `flaggedEntities`, `${flag}FlagIds`, `${flag}FlagMap`). Without a collection the base name is used as is; with one it becomes `` `${collection}${capitalize(name)}` ``. The types apply the same rule through a template-literal `MemberKey` type, mirroring NgRx's `` `${Collection}${Capitalize<K>}` ``.
 
-**Writes.** Every updater checks what would change before it copies anything, and copies only the slices it changes. A flag write never copies the entity map or `ids`, and a no-op copies nothing. Flag writes build a `Set` from the current `FlagIds`, so each is O(f + k) for f flagged ids and k targets. Entity presence is an own-property check, so ids such as `constructor` are not mistaken for entities.
+**Writes.** Every updater checks what would change before it copies anything, and copies only the slices it changes. A flag write never copies the entity map or `ids`, and a no-op copies nothing. Flag writes build a `Set` from the current `FlagIds`, so each is O(f + k) for f flagged ids and k targets. Removal rebuilds the entity map from `ids` instead of spreading it and deleting keys. Entity presence is an own-property check, so ids such as `constructor` are not mistaken for entities.
 
 **Computeds.** `FlagMap` is built from `FlagIds` and the entity map, so it always shows the latest entity and needs no syncing.
 
@@ -260,25 +259,28 @@ Runtime (Jest):
 
 - Every entity updater, unnamed and named collection, default and custom `selectId`.
 - Flags after each entity updater: unchanged on add/set/upsert/update, removed on remove/removeAll/setAll, kept for surviving ids on refreshAll.
-- Repeats within batch inputs (first wins for add/prepend, last wins for set/setAll).
+- Repeats within batch inputs (first wins for add/prepend, last wins for set/setAll); a repeated id in an update is applied once.
 - Flag updaters with a single id, an id array and a predicate; absent ids ignored; add-then-flag in one `patchState`; toggle with repeated ids.
 - `flagAllEntities`, `unflagAllEntities` (other flags untouched), `clearAllFlags`.
 - `flagOnlyEntities`: replaces the flagged set, other flags untouched, `{}` for the same set in another order.
-- No-op updaters return `{}` (no signal writes).
+- No-op updaters return `{}`; updaters return only the slices they change; previous state is never mutated.
 - `FlagMap` shows the latest entity after an update; `FlagIds` has no duplicates and only contains ids in the collection.
-- Id change through a custom `selectId`: entity moved, flags dropped, dev warning.
+- Ids that match only after string conversion are ignored, with a warning in dev mode only. Ids named after `Object.prototype` members work.
+- Id changes through a custom `selectId`: entity moved, flags dropped, dev-only warning; a collision throws in dev and production mode and leaves every slice unchanged; swaps and moves onto vacated ids work.
 - Two collections in one store stay independent; coexistence with `withEntities` on the same collection name.
-- Dev-mode config checks throw.
+- Dev-mode config checks throw, and are skipped in production mode.
 
 Types (`Assert` / `IsEqual` from `test-utils/types.ts`):
 
-- Member names and types for unnamed and named collections.
+- Member names and types for unnamed and named collections, and for a config typed with `FlaggedEntityConfig`.
 - `FlagOf`, `FlaggedEntityState`, `FlaggedEntityProps` for a sample config.
-- Negative cases: an undeclared flag; an updater with another collection's config; `changes` containing `id` with the default `selectId`; missing `selectId` for an entity without `id`; a stock NgRx `removeEntity` against the store.
+- Negative cases: an undeclared flag; an updater with another collection's config; `changes` containing `id` with the default `selectId`; missing `selectId` for an entity without `id`; a stock NgRx `removeEntity` against the store; a member the store does not have; flag names with a leading uppercase letter or `_`.
+
+Jest runs with `isolatedModules`, so it does not type-check. The type specs are checked with `tsc -p libs/ngrx-toolkit/tsconfig.spec.json --noEmit`.
 
 ## Docs
 
-`docs/docs/with-flagged-entities.md` is rewritten once the implementation lands: config, members table, updater tables, the consumer example, the `refreshAll` + `dirty` note, and the "flagged entities in collection order" filter pattern.
+`docs/docs/with-flagged-entities.md` is the consumer guide: configuration, members, every updater, table selection with TanStack Table, and notes on edge cases and on moving between `withEntities` and `withFlaggedEntities`.
 
 ## Out of scope for v1
 
