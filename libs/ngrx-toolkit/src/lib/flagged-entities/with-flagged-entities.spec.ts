@@ -1,20 +1,25 @@
+import { effect } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, type } from '@ngrx/signals';
 import { addEntity, withEntities } from '@ngrx/signals/entities';
 import { flaggedEntityConfig } from './config';
-import { addFlaggedEntity } from './entity-updaters';
+import {
+  addFlaggedEntity,
+  removeFlaggedEntity,
+  updateFlaggedEntity,
+} from './entity-updaters';
+import { flagEntities } from './flag-updaters';
 import { withFlaggedEntities } from './with-flagged-entities';
 
+type Todo = { id: number; title: string };
+
 describe('withFlaggedEntities', () => {
-  it('starts empty for an unnamed collection', () => {
+  it('starts empty', () => {
     const config = flaggedEntityConfig({
-      entity: type<{ id: number; title: string }>(),
+      entity: type<Todo>(),
       flags: ['selected', 'dirty'],
     });
-    const Store = signalStore(
-      { protectedState: false },
-      withFlaggedEntities(config),
-    );
-    const store = new Store();
+    const store = new (signalStore(withFlaggedEntities(config)))();
 
     expect(store.flaggedEntityMap()).toEqual({});
     expect(store.flaggedIds()).toEqual([]);
@@ -25,9 +30,34 @@ describe('withFlaggedEntities', () => {
     expect(store.dirtyFlagMap()).toEqual({});
   });
 
+  it('prefixes every member with the collection', () => {
+    const config = flaggedEntityConfig({
+      entity: type<Todo>(),
+      flags: ['selected'],
+      collection: 'todo',
+    });
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(config),
+    );
+    const store = new Store();
+
+    patchState(
+      store,
+      addFlaggedEntity({ id: 1, title: 'a' }, config),
+      flagEntities('selected', 1, config),
+    );
+
+    expect(store.todoFlaggedEntityMap()).toEqual({ 1: { id: 1, title: 'a' } });
+    expect(store.todoFlaggedIds()).toEqual([1]);
+    expect(store.todoFlaggedEntities()).toEqual([{ id: 1, title: 'a' }]);
+    expect(store.todoSelectedFlagIds()).toEqual([1]);
+    expect(store.todoSelectedFlagMap()).toEqual({ 1: { id: 1, title: 'a' } });
+  });
+
   it('keeps two collections independent', () => {
     const todos = flaggedEntityConfig({
-      entity: type<{ id: number }>(),
+      entity: type<Todo>(),
       flags: ['selected'],
       collection: 'todo',
     });
@@ -43,24 +73,26 @@ describe('withFlaggedEntities', () => {
     );
     const store = new Store();
 
-    patchState(store, addFlaggedEntity({ id: 1 }, todos));
+    patchState(
+      store,
+      addFlaggedEntity({ id: 1, title: 'a' }, todos),
+      flagEntities('selected', 1, todos),
+    );
 
-    expect(store.todoFlaggedIds()).toEqual([1]);
+    expect(store.todoSelectedFlagIds()).toEqual([1]);
     expect(store.userFlaggedIds()).toEqual([]);
+    expect(store.userSelectedFlagIds()).toEqual([]);
   });
 
-  it('can share a collection name with withEntities', () => {
+  it('shares a collection name with withEntities', () => {
     const config = flaggedEntityConfig({
-      entity: type<{ id: number; title: string }>(),
+      entity: type<Todo>(),
       flags: ['selected'],
       collection: 'todo',
     });
     const Store = signalStore(
       { protectedState: false },
-      withEntities({
-        entity: type<{ id: number; title: string }>(),
-        collection: 'todo',
-      }),
+      withEntities({ entity: type<Todo>(), collection: 'todo' }),
       withFlaggedEntities(config),
     );
     const store = new Store();
@@ -71,9 +103,77 @@ describe('withFlaggedEntities', () => {
       addFlaggedEntity({ id: 2, title: 'toolkit' }, config),
     );
 
-    expect(store.todoIds()).toEqual([1]);
     expect(store.todoEntities()).toEqual([{ id: 1, title: 'ngrx' }]);
-    expect(store.todoFlaggedIds()).toEqual([2]);
     expect(store.todoFlaggedEntities()).toEqual([{ id: 2, title: 'toolkit' }]);
+  });
+
+  it('checks a hand-built config in dev mode', () => {
+    expect(() =>
+      withFlaggedEntities({
+        entity: type<Todo>(),
+        flags: ['Selected'] as unknown as ['selected'],
+      }),
+    ).toThrow(/not a valid identifier/);
+  });
+
+  it('notifies flag-map readers when a flagged entity changes', () => {
+    const config = flaggedEntityConfig({
+      entity: type<Todo>(),
+      flags: ['selected'],
+    });
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(config),
+    );
+    const store = new Store();
+    patchState(
+      store,
+      addFlaggedEntity({ id: 1, title: 'a' }, config),
+      flagEntities('selected', 1, config),
+    );
+
+    patchState(
+      store,
+      updateFlaggedEntity({ id: 1, changes: { title: 'b' } }, config),
+    );
+    expect(store.selectedFlagMap()[1].title).toBe('b');
+
+    patchState(store, removeFlaggedEntity(1, config));
+    expect(store.selectedFlagMap()).toEqual({});
+  });
+
+  it('does not notify when an updater changes nothing', () => {
+    const config = flaggedEntityConfig({
+      entity: type<Todo>(),
+      flags: ['selected'],
+    });
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(config),
+    );
+    const store = new Store();
+    const todo = { id: 1, title: 'a' };
+    patchState(store, addFlaggedEntity(todo, config));
+
+    let runs = 0;
+    TestBed.runInInjectionContext(() =>
+      effect(() => {
+        store.flaggedEntityMap();
+        store.flaggedIds();
+        store.selectedFlagIds();
+        runs++;
+      }),
+    );
+    TestBed.flushEffects();
+    expect(runs).toBe(1);
+
+    patchState(
+      store,
+      addFlaggedEntity(todo, config),
+      flagEntities('selected', 9, config),
+      updateFlaggedEntity({ id: 1, changes: { title: 'a' } }, config),
+    );
+    TestBed.flushEffects();
+    expect(runs).toBe(1);
   });
 });

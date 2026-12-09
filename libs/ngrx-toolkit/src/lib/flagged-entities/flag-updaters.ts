@@ -1,80 +1,191 @@
 import { PartialStateUpdater } from '@ngrx/signals';
-import { EntityId } from '@ngrx/signals/entities';
 import {
-  clearFlagsInState,
-  flagAllInState,
-  flagIdsInState,
-  FlagTarget,
-  toggleFlagInState,
-  unflagAllInState,
-  unflagIdsInState,
+  clearFlags,
+  EntityTarget,
+  FlaggedEntityStateRecord,
+  flagIds,
+  getEntityIdSelector,
+  resolveEntityIds,
+  toggleIds,
+  unflagIds,
 } from './helpers';
+import { getFlaggedEntityStateKeys, getFlagStateKeys } from './keys';
 import {
-  EntityOf,
-  FlaggedEntityConfigConstraint,
-  FlaggedEntityState,
+  AnyFlaggedEntityConfig,
+  FlaggedEntityTarget,
+  FlaggedEntityUpdater,
   FlagOf,
 } from './models';
 
-type Updater<Config> = PartialStateUpdater<FlaggedEntityState<Config>>;
+type Updater = PartialStateUpdater<FlaggedEntityStateRecord>;
 
-function asUpdater<Config>(
-  update: (state: object) => Record<string, unknown>,
-): Updater<Config> {
-  return update as unknown as Updater<Config>;
-}
-
-type Target<Config> =
-  | EntityId
-  | readonly EntityId[]
-  | ((entity: EntityOf<Config>) => boolean);
-
-export function flagEntities<Config extends FlaggedEntityConfigConstraint>(
+/**
+ * @experimental
+ * @description
+ *
+ * Sets a flag on an id, a list of ids, or the entities that match a
+ * predicate. Ids that are not in the collection are ignored, so an entity
+ * added earlier in the same `patchState` can be flagged.
+ *
+ * @usageNotes
+ *
+ * ```ts
+ * patchState(store, flagEntities('selected', 1, todoConfig));
+ * patchState(store, flagEntities('dirty', [1, 2], todoConfig));
+ * patchState(store, flagEntities('selected', (todo) => todo.done, todoConfig));
+ * ```
+ */
+export function flagEntities<Config extends AnyFlaggedEntityConfig>(
   flag: FlagOf<Config>,
-  target: Target<Config>,
+  target: FlaggedEntityTarget<Config>,
   config: Config,
-): Updater<Config> {
-  return asUpdater((state) =>
-    flagIdsInState(state, flag, target as FlagTarget, config),
-  );
+): FlaggedEntityUpdater<Config>;
+export function flagEntities(
+  flag: string,
+  target: EntityTarget,
+  config: AnyFlaggedEntityConfig,
+): Updater {
+  const keys = getFlaggedEntityStateKeys(config);
+  const { flagIdsKey } = getFlagStateKeys(config, flag);
+  const selectId = getEntityIdSelector(config);
+  return (state) =>
+    flagIds(state, flagIdsKey, resolveEntityIds(state, keys, target, selectId));
 }
 
-export function unflagEntities<Config extends FlaggedEntityConfigConstraint>(
+/**
+ * @experimental
+ * @description
+ *
+ * Clears a flag on an id, a list of ids, or the entities that match a
+ * predicate.
+ *
+ * @usageNotes
+ *
+ * ```ts
+ * patchState(store, unflagEntities('dirty', savedIds, todoConfig));
+ * ```
+ */
+export function unflagEntities<Config extends AnyFlaggedEntityConfig>(
   flag: FlagOf<Config>,
-  target: Target<Config>,
+  target: FlaggedEntityTarget<Config>,
   config: Config,
-): Updater<Config> {
-  return asUpdater((state) =>
-    unflagIdsInState(state, flag, target as FlagTarget, config),
-  );
+): FlaggedEntityUpdater<Config>;
+export function unflagEntities(
+  flag: string,
+  target: EntityTarget,
+  config: AnyFlaggedEntityConfig,
+): Updater {
+  const keys = getFlaggedEntityStateKeys(config);
+  const { flagIdsKey } = getFlagStateKeys(config, flag);
+  const selectId = getEntityIdSelector(config);
+  return (state) =>
+    unflagIds(
+      state,
+      flagIdsKey,
+      resolveEntityIds(state, keys, target, selectId),
+    );
 }
 
-export function toggleEntityFlag<Config extends FlaggedEntityConfigConstraint>(
+/**
+ * @experimental
+ * @description
+ *
+ * Flips a flag on an id, a list of ids, or the entities that match a
+ * predicate. A repeated id flips once. Ids that are not in the collection
+ * are ignored.
+ *
+ * @usageNotes
+ *
+ * ```ts
+ * patchState(store, toggleEntityFlag('selected', todo.id, todoConfig));
+ * ```
+ */
+export function toggleEntityFlag<Config extends AnyFlaggedEntityConfig>(
   flag: FlagOf<Config>,
-  target: Target<Config>,
+  target: FlaggedEntityTarget<Config>,
   config: Config,
-): Updater<Config> {
-  return asUpdater((state) =>
-    toggleFlagInState(state, flag, target as FlagTarget, config),
-  );
+): FlaggedEntityUpdater<Config>;
+export function toggleEntityFlag(
+  flag: string,
+  target: EntityTarget,
+  config: AnyFlaggedEntityConfig,
+): Updater {
+  const keys = getFlaggedEntityStateKeys(config);
+  const { flagIdsKey } = getFlagStateKeys(config, flag);
+  const selectId = getEntityIdSelector(config);
+  return (state) =>
+    toggleIds(
+      state,
+      flagIdsKey,
+      resolveEntityIds(state, keys, target, selectId),
+    );
 }
 
-export function flagAllEntities<Config extends FlaggedEntityConfigConstraint>(
+/**
+ * @experimental
+ * @description
+ *
+ * Sets a flag on every entity.
+ *
+ * @usageNotes
+ *
+ * ```ts
+ * patchState(store, flagAllEntities('selected', todoConfig));
+ * ```
+ */
+export function flagAllEntities<Config extends AnyFlaggedEntityConfig>(
   flag: FlagOf<Config>,
   config: Config,
-): Updater<Config> {
-  return asUpdater((state) => flagAllInState(state, flag, config));
+): FlaggedEntityUpdater<Config>;
+export function flagAllEntities(
+  flag: string,
+  config: AnyFlaggedEntityConfig,
+): Updater {
+  const { idsKey } = getFlaggedEntityStateKeys(config);
+  const { flagIdsKey } = getFlagStateKeys(config, flag);
+  return (state) => flagIds(state, flagIdsKey, state[idsKey]);
 }
 
-export function unflagAllEntities<Config extends FlaggedEntityConfigConstraint>(
+/**
+ * @experimental
+ * @description
+ *
+ * Clears a flag on every entity. Other flags stay.
+ *
+ * @usageNotes
+ *
+ * ```ts
+ * patchState(store, unflagAllEntities('selected', todoConfig));
+ * ```
+ */
+export function unflagAllEntities<Config extends AnyFlaggedEntityConfig>(
   flag: FlagOf<Config>,
   config: Config,
-): Updater<Config> {
-  return asUpdater((state) => unflagAllInState(state, flag, config));
+): FlaggedEntityUpdater<Config>;
+export function unflagAllEntities(
+  flag: string,
+  config: AnyFlaggedEntityConfig,
+): Updater {
+  const { flagIdsKey } = getFlagStateKeys(config, flag);
+  return (state) => clearFlags(state, [flagIdsKey]);
 }
 
-export function clearAllFlags<Config extends FlaggedEntityConfigConstraint>(
+/**
+ * @experimental
+ * @description
+ *
+ * Clears every flag of the collection. Entities stay.
+ *
+ * @usageNotes
+ *
+ * ```ts
+ * patchState(store, clearAllFlags(todoConfig));
+ * ```
+ */
+export function clearAllFlags<Config extends AnyFlaggedEntityConfig>(
   config: Config,
-): Updater<Config> {
-  return asUpdater((state) => clearFlagsInState(state, config));
+): FlaggedEntityUpdater<Config>;
+export function clearAllFlags(config: AnyFlaggedEntityConfig): Updater {
+  const { flagIdsKeys } = getFlaggedEntityStateKeys(config);
+  return (state) => clearFlags(state, flagIdsKeys);
 }

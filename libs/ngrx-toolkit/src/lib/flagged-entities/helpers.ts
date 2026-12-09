@@ -1,637 +1,432 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- entity values stay generic until the public updaters cast them. */
-import { isDevMode } from '@angular/core';
+/* eslint-disable @typescript-eslint/no-explicit-any -- entities stay untyped below the public updater signatures, as in @ngrx/signals/entities. */
 import {
   EntityChanges,
   EntityId,
   EntityMap,
   SelectEntityId,
 } from '@ngrx/signals/entities';
-import { FlaggedEntityKeyNames, getFlaggedEntityKeys } from './keys';
+import { isDevMode } from '../immutable-state/is-dev-mode';
+import { FlaggedEntityStateKeys } from './keys';
 
-type Draft = {
-  entityMap: EntityMap<any>;
-  ids: EntityId[];
-  flagIds: EntityId[][];
-  mapChanged: boolean;
-  idsChanged: boolean;
-  flagChanged: boolean[];
-};
+export type FlaggedEntityStateRecord = Record<string, any>;
 
-type RuntimeConfig = {
-  collection?: string;
-  flags: readonly string[];
-  selectId?: SelectEntityId<any>;
-};
-
-/**
- * Default id selector matches `@ngrx/signals/entities` `getEntityIdSelector`:
- * `entity.id` when `selectId` is omitted.
- */
-export function selectIdOf(config: RuntimeConfig): SelectEntityId<any> {
-  return config.selectId ?? ((entity) => entity.id);
-}
-
-function load(state: object, keys: FlaggedEntityKeyNames): Draft {
-  const record = state as Record<string, unknown>;
-  return {
-    entityMap: { ...(record[keys.entityMapKey] as EntityMap<any>) },
-    ids: [...(record[keys.idsKey] as EntityId[])],
-    flagIds: keys.flags.map((flag) => [...(record[flag.idsKey] as EntityId[])]),
-    mapChanged: false,
-    idsChanged: false,
-    flagChanged: keys.flags.map(() => false),
-  };
-}
-
-function commit(
-  draft: Draft,
-  keys: FlaggedEntityKeyNames,
-): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  if (draft.mapChanged) {
-    result[keys.entityMapKey] = draft.entityMap;
-  }
-  if (draft.idsChanged) {
-    result[keys.idsKey] = draft.ids;
-  }
-  keys.flags.forEach((flag, index) => {
-    if (draft.flagChanged[index]) {
-      result[flag.idsKey] = draft.flagIds[index];
-    }
-  });
-  return result;
-}
-
-function sameIds(
-  left: readonly EntityId[],
-  right: readonly EntityId[],
-): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-  for (let index = 0; index < left.length; index++) {
-    if (left[index] !== right[index]) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function shallowSame(left: object, right: object): boolean {
-  if (left === right) {
-    return true;
-  }
-  const leftRecord = left as Record<string, unknown>;
-  const rightRecord = right as Record<string, unknown>;
-  const leftKeys = Object.keys(leftRecord);
-  const rightKeys = Object.keys(rightRecord);
-  if (leftKeys.length !== rightKeys.length) {
-    return false;
-  }
-  return leftKeys.every((key) => leftRecord[key] === rightRecord[key]);
-}
-
-function present(entityMap: EntityMap<any>, id: EntityId): boolean {
-  return !!entityMap[id];
-}
-
-function dropIdFromFlags(draft: Draft, id: EntityId): void {
-  for (let index = 0; index < draft.flagIds.length; index++) {
-    const next = draft.flagIds[index].filter((current) => current !== id);
-    if (next.length !== draft.flagIds[index].length) {
-      draft.flagIds[index] = next;
-      draft.flagChanged[index] = true;
-    }
-  }
-}
-
-function insertEntities(
-  draft: Draft,
-  entities: readonly any[],
-  selectId: SelectEntityId<any>,
-  where: 'append' | 'prepend',
-): void {
-  const seen = new Set<EntityId>(draft.ids);
-  const added: any[] = [];
-  for (const entity of entities) {
-    const id = selectId(entity);
-    if (seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    added.push(entity);
-  }
-  if (added.length === 0) {
-    return;
-  }
-  const addedIds: EntityId[] = [];
-  for (const entity of added) {
-    const id = selectId(entity);
-    draft.entityMap[id] = entity;
-    addedIds.push(id);
-  }
-  draft.ids =
-    where === 'prepend'
-      ? [...addedIds, ...draft.ids]
-      : [...draft.ids, ...addedIds];
-  draft.mapChanged = true;
-  draft.idsChanged = true;
-}
-
-function setEntities(
-  draft: Draft,
-  entities: readonly any[],
-  selectId: SelectEntityId<any>,
-): void {
-  for (const entity of entities) {
-    const id = selectId(entity);
-    if (present(draft.entityMap, id)) {
-      if (draft.entityMap[id] !== entity) {
-        draft.entityMap[id] = entity;
-        draft.mapChanged = true;
-      }
-    } else {
-      draft.entityMap[id] = entity;
-      draft.ids.push(id);
-      draft.mapChanged = true;
-      draft.idsChanged = true;
-    }
-  }
-}
-
-function upsertEntities(
-  draft: Draft,
-  entities: readonly any[],
-  selectId: SelectEntityId<any>,
-): void {
-  for (const entity of entities) {
-    const id = selectId(entity);
-    const existing = draft.entityMap[id];
-    if (existing) {
-      const merged = { ...existing, ...entity };
-      if (!shallowSame(existing, merged)) {
-        draft.entityMap[id] = merged;
-        draft.mapChanged = true;
-      }
-    } else {
-      draft.entityMap[id] = entity;
-      draft.ids.push(id);
-      draft.mapChanged = true;
-      draft.idsChanged = true;
-    }
-  }
-}
-
-function replaceAll(
-  draft: Draft,
-  entities: readonly any[],
-  selectId: SelectEntityId<any>,
-  keepFlags: boolean,
-): void {
-  const entityMap: EntityMap<any> = {};
-  const ids: EntityId[] = [];
-  for (const entity of entities) {
-    const id = selectId(entity);
-    if (present(entityMap, id)) {
-      entityMap[id] = entity;
-    } else {
-      entityMap[id] = entity;
-      ids.push(id);
-    }
-  }
-
-  const idsUnchanged = sameIds(draft.ids, ids);
-  let entitiesUnchanged = idsUnchanged;
-  if (entitiesUnchanged) {
-    for (const id of ids) {
-      if (draft.entityMap[id] !== entityMap[id]) {
-        entitiesUnchanged = false;
-        break;
-      }
-    }
-  }
-  if (!idsUnchanged) {
-    draft.ids = ids;
-    draft.idsChanged = true;
-  }
-  if (!entitiesUnchanged) {
-    draft.entityMap = entityMap;
-    draft.mapChanged = true;
-  }
-
-  const alive = new Set(ids);
-  for (let index = 0; index < draft.flagIds.length; index++) {
-    const next = keepFlags
-      ? draft.flagIds[index].filter((id) => alive.has(id))
-      : [];
-    if (!sameIds(draft.flagIds[index], next)) {
-      draft.flagIds[index] = next;
-      draft.flagChanged[index] = true;
-    }
-  }
-}
-
-function warnIdChange(oldId: EntityId, newId: EntityId): void {
-  if (!isDevMode()) {
-    return;
-  }
-  console.warn(
-    `@ngrx-toolkit/core: withFlaggedEntities changed an entity id from "${String(oldId)}" to "${String(newId)}". The entity was moved and its flags were dropped. Updating is not a way to change an id.`,
-  );
-}
-
-function duplicateMoveError(oldId: EntityId, newId: EntityId): Error {
-  return new Error(
-    `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "${String(oldId)}" to id "${String(newId)}": that id is already in the collection.`,
-  );
-}
-
-type PlannedMove = {
-  oldId: EntityId;
-  newId: EntityId;
-  updated: any;
-};
-
-/**
- * Plans every update against the ids at the start of this updater, then
- * rejects the whole update when the resulting ids are not unique. A swap
- * (A→B and B→A) is unique. Two entities landing on one id is not.
- * The throw is not dev-mode-only: patchState writes nothing if an updater throws.
- */
-function applyUpdates(
-  draft: Draft,
-  targets: readonly EntityId[],
-  changes: EntityChanges<any>,
-  selectId: SelectEntityId<any>,
-): void {
-  const plans = new Map<EntityId, PlannedMove>();
-  for (const id of targets) {
-    const entity = draft.entityMap[id];
-    if (!entity) {
-      continue;
-    }
-    const changesRecord =
-      typeof changes === 'function' ? changes(entity) : changes;
-    const updated = { ...entity, ...changesRecord };
-    if (shallowSame(entity, updated)) {
-      continue;
-    }
-    plans.set(id, { oldId: id, newId: selectId(updated), updated });
-  }
-  if (plans.size === 0) {
-    return;
-  }
-
-  const claim = new Map<EntityId, EntityId>();
-  for (const oldId of draft.ids) {
-    const plan = plans.get(oldId);
-    const newId = plan?.newId ?? oldId;
-    const occupant = claim.get(newId);
-    if (occupant !== undefined) {
-      const occupantPlan = plans.get(occupant);
-      if (occupantPlan && occupantPlan.newId !== occupant) {
-        throw duplicateMoveError(occupant, occupantPlan.newId);
-      }
-      throw duplicateMoveError(oldId, newId);
-    }
-    claim.set(newId, oldId);
-  }
-
-  const nextMap: EntityMap<any> = {};
-  const nextIds: EntityId[] = [];
-  let idsChanged = false;
-  for (const oldId of draft.ids) {
-    const plan = plans.get(oldId);
-    const newId = plan?.newId ?? oldId;
-    nextMap[newId] = plan?.updated ?? draft.entityMap[oldId];
-    nextIds.push(newId);
-    if (newId !== oldId) {
-      idsChanged = true;
-      warnIdChange(oldId, newId);
-      dropIdFromFlags(draft, oldId);
-    }
-  }
-  draft.entityMap = nextMap;
-  draft.mapChanged = true;
-  if (idsChanged) {
-    draft.ids = nextIds;
-    draft.idsChanged = true;
-  }
-}
-
-function resolveUpdateIds(
-  target: EntityId[] | ((entity: any) => boolean),
-  draft: Draft,
-): EntityId[] {
-  if (typeof target === 'function') {
-    return draft.ids.filter((id) => target(draft.entityMap[id]));
-  }
-  return target;
-}
-
-function removeIds(draft: Draft, idsToRemove: readonly EntityId[]): void {
-  const remove = new Set<EntityId>();
-  for (const id of idsToRemove) {
-    if (present(draft.entityMap, id)) {
-      remove.add(id);
-    }
-  }
-  if (remove.size === 0) {
-    return;
-  }
-  for (const id of remove) {
-    delete draft.entityMap[id];
-  }
-  draft.ids = draft.ids.filter((id) => !remove.has(id));
-  draft.mapChanged = true;
-  draft.idsChanged = true;
-  for (let index = 0; index < draft.flagIds.length; index++) {
-    const next = draft.flagIds[index].filter((id) => !remove.has(id));
-    if (next.length !== draft.flagIds[index].length) {
-      draft.flagIds[index] = next;
-      draft.flagChanged[index] = true;
-    }
-  }
-}
-
-export type FlagTarget =
+export type EntityTarget =
   | EntityId
   | readonly EntityId[]
   | ((entity: any) => boolean);
 
-function resolveFlagTarget(target: FlagTarget, draft: Draft): EntityId[] {
+const defaultSelectId: SelectEntityId<{ id: EntityId }> = (entity) => entity.id;
+
+export function getEntityIdSelector(config: {
+  selectId?: SelectEntityId<never>;
+}): SelectEntityId<any> {
+  return (config.selectId ?? defaultSelectId) as SelectEntityId<any>;
+}
+
+/**
+ * Own-property check, so ids such as `constructor` or `toString` are not
+ * mistaken for entities.
+ */
+function hasEntity(entityMap: EntityMap<unknown>, id: EntityId): boolean {
+  return Object.hasOwn(entityMap, id);
+}
+
+/** Whether `changes` has an own key that `entity` lacks or holds with another value. */
+function hasChanges(entity: object, changes: object): boolean {
+  for (const key of Object.keys(changes)) {
+    if (
+      !Object.hasOwn(entity, key) ||
+      (entity as any)[key] !== (changes as any)[key]
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Resolves a target to the ids of entities in the collection, without
+ * repeats. Ids match exactly as stored, as in `@ngrx/signals/entities`: an id
+ * that reaches an entity only after string conversion (`'1'` for `1`) is
+ * ignored like an absent id, with a warning in dev mode. Predicates run in
+ * collection order.
+ */
+export function resolveEntityIds(
+  state: FlaggedEntityStateRecord,
+  keys: FlaggedEntityStateKeys,
+  target: EntityTarget,
+  selectId: SelectEntityId<any>,
+): EntityId[] {
+  const entityMap: EntityMap<any> = state[keys.entityMapKey];
+
   if (typeof target === 'function') {
-    return draft.ids.filter((id) => target(draft.entityMap[id]));
+    return (state[keys.idsKey] as EntityId[]).filter((id) =>
+      target(entityMap[id]),
+    );
   }
-  if (Array.isArray(target)) {
-    return [...target];
+
+  const ids: readonly EntityId[] =
+    typeof target === 'object' ? target : [target];
+  const resolved: EntityId[] = [];
+  const seen = new Set<EntityId>();
+  for (const id of ids) {
+    if (!hasEntity(entityMap, id) || seen.has(id)) {
+      continue;
+    }
+    const entityId = selectId(entityMap[id]);
+    if (entityId !== id) {
+      warnIdMismatch(id, entityId);
+      continue;
+    }
+    seen.add(id);
+    resolved.push(id);
   }
-  return [target as EntityId];
+  return resolved;
 }
 
-function flagIndex(keys: FlaggedEntityKeyNames, flag: string): number {
-  return keys.flags.findIndex((item) => item.flag === flag);
+function warnIdMismatch(id: EntityId, entityId: EntityId): void {
+  if (isDevMode()) {
+    console.warn(
+      `@ngrx-toolkit/core: withFlaggedEntities ignored id "${id}" (${typeof id}): the entity's id is "${entityId}" (${typeof entityId}). Pass ids exactly as stored.`,
+    );
+  }
 }
 
-export function addFlaggedEntitiesToState(
-  state: object,
-  entities: readonly any[],
-  config: RuntimeConfig,
-  where: 'append' | 'prepend',
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const draft = load(state, keys);
-  insertEntities(draft, entities, selectIdOf(config), where);
-  return commit(draft, keys);
+/** Flag-id slices that still contain one of `removedIds`, without them. */
+function removeFromFlags(
+  state: FlaggedEntityStateRecord,
+  keys: FlaggedEntityStateKeys,
+  removedIds: ReadonlySet<EntityId>,
+): FlaggedEntityStateRecord {
+  const result: FlaggedEntityStateRecord = {};
+  for (const flagIdsKey of keys.flagIdsKeys) {
+    const flagIds: EntityId[] = state[flagIdsKey];
+    if (flagIds.some((id) => removedIds.has(id))) {
+      result[flagIdsKey] = flagIds.filter((id) => !removedIds.has(id));
+    }
+  }
+  return result;
 }
 
-export function setFlaggedEntitiesInState(
-  state: object,
-  entities: readonly any[],
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const draft = load(state, keys);
-  setEntities(draft, entities, selectIdOf(config));
-  return commit(draft, keys);
+/** Empties the flag-id slices that are not empty yet. */
+export function clearFlags(
+  state: FlaggedEntityStateRecord,
+  flagIdsKeys: readonly string[],
+): FlaggedEntityStateRecord {
+  const result: FlaggedEntityStateRecord = {};
+  for (const flagIdsKey of flagIdsKeys) {
+    if ((state[flagIdsKey] as EntityId[]).length > 0) {
+      result[flagIdsKey] = [];
+    }
+  }
+  return result;
 }
 
-export function upsertFlaggedEntitiesInState(
-  state: object,
-  entities: readonly any[],
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const draft = load(state, keys);
-  upsertEntities(draft, entities, selectIdOf(config));
-  return commit(draft, keys);
+export function addEntities(
+  state: FlaggedEntityStateRecord,
+  keys: FlaggedEntityStateKeys,
+  entities: readonly unknown[],
+  selectId: SelectEntityId<any>,
+  prepend: boolean,
+): FlaggedEntityStateRecord {
+  const entityMap: EntityMap<unknown> = state[keys.entityMapKey];
+  let nextEntityMap: EntityMap<unknown> | undefined;
+  const addedIds: EntityId[] = [];
+
+  for (const entity of entities) {
+    const id = selectId(entity);
+    if (hasEntity(nextEntityMap ?? entityMap, id)) {
+      continue;
+    }
+    nextEntityMap ??= { ...entityMap };
+    nextEntityMap[id] = entity;
+    addedIds.push(id);
+  }
+
+  if (!nextEntityMap) {
+    return {};
+  }
+  const ids: EntityId[] = state[keys.idsKey];
+  return {
+    [keys.entityMapKey]: nextEntityMap,
+    [keys.idsKey]: prepend ? [...addedIds, ...ids] : [...ids, ...addedIds],
+  };
 }
 
-export function replaceFlaggedEntitiesInState(
-  state: object,
-  entities: readonly any[],
-  config: RuntimeConfig,
+/** `merge` false replaces existing entities (set), true merges them (upsert). */
+export function setEntities(
+  state: FlaggedEntityStateRecord,
+  keys: FlaggedEntityStateKeys,
+  entities: readonly unknown[],
+  selectId: SelectEntityId<any>,
+  merge: boolean,
+): FlaggedEntityStateRecord {
+  const entityMap: EntityMap<any> = state[keys.entityMapKey];
+  let nextEntityMap: EntityMap<any> | undefined;
+  const addedIds: EntityId[] = [];
+
+  for (const entity of entities) {
+    const id = selectId(entity);
+    const currentMap = nextEntityMap ?? entityMap;
+    if (hasEntity(currentMap, id)) {
+      const existing = currentMap[id];
+      if (
+        existing === entity ||
+        (merge && !hasChanges(existing, entity as object))
+      ) {
+        continue;
+      }
+      nextEntityMap ??= { ...entityMap };
+      nextEntityMap[id] = merge
+        ? { ...existing, ...(entity as object) }
+        : entity;
+    } else {
+      nextEntityMap ??= { ...entityMap };
+      nextEntityMap[id] = entity;
+      addedIds.push(id);
+    }
+  }
+
+  if (!nextEntityMap) {
+    return {};
+  }
+  if (addedIds.length === 0) {
+    return { [keys.entityMapKey]: nextEntityMap };
+  }
+  return {
+    [keys.entityMapKey]: nextEntityMap,
+    [keys.idsKey]: [...(state[keys.idsKey] as EntityId[]), ...addedIds],
+  };
+}
+
+/**
+ * Replaces the collection. A repeated id keeps its first position and its
+ * last entity. `keepFlags` keeps flags on ids that are still present
+ * (refresh); otherwise every flag is cleared (set all).
+ */
+export function replaceEntities(
+  state: FlaggedEntityStateRecord,
+  keys: FlaggedEntityStateKeys,
+  entities: readonly unknown[],
+  selectId: SelectEntityId<any>,
   keepFlags: boolean,
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const draft = load(state, keys);
-  replaceAll(draft, entities, selectIdOf(config), keepFlags);
-  return commit(draft, keys);
+): FlaggedEntityStateRecord {
+  const nextEntityMap: EntityMap<unknown> = {};
+  const nextIds: EntityId[] = [];
+  for (const entity of entities) {
+    const id = selectId(entity);
+    if (!hasEntity(nextEntityMap, id)) {
+      nextIds.push(id);
+    }
+    nextEntityMap[id] = entity;
+  }
+
+  const entityMap: EntityMap<unknown> = state[keys.entityMapKey];
+  const ids: EntityId[] = state[keys.idsKey];
+  const sameIds =
+    ids.length === nextIds.length && ids.every((id, i) => id === nextIds[i]);
+  const result: FlaggedEntityStateRecord = {};
+
+  if (!sameIds) {
+    result[keys.idsKey] = nextIds;
+  }
+  if (!sameIds || nextIds.some((id) => entityMap[id] !== nextEntityMap[id])) {
+    result[keys.entityMapKey] = nextEntityMap;
+  }
+
+  if (!keepFlags) {
+    return { ...result, ...clearFlags(state, keys.flagIdsKeys) };
+  }
+  if (sameIds) {
+    return result;
+  }
+  for (const flagIdsKey of keys.flagIdsKeys) {
+    const flagIds: EntityId[] = state[flagIdsKey];
+    const keptIds = flagIds.filter((id) => hasEntity(nextEntityMap, id));
+    if (keptIds.length !== flagIds.length) {
+      result[flagIdsKey] = keptIds;
+    }
+  }
+  return result;
 }
 
-export function updateFlaggedEntitiesInState(
-  state: object,
-  target: EntityId[] | ((entity: any) => boolean),
+type EntityMove = { id: EntityId; newId: EntityId; entity: unknown };
+
+/**
+ * Updates the entities with `ids` (resolved by {@link resolveEntityIds}).
+ * When a custom `selectId` gives an updated entity a new id, the entity keeps
+ * its position and loses its flags. If the ids after every move are not
+ * unique, it throws, in production too, and `patchState` applies nothing.
+ */
+export function updateEntities(
+  state: FlaggedEntityStateRecord,
+  keys: FlaggedEntityStateKeys,
+  ids: readonly EntityId[],
   changes: EntityChanges<any>,
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const draft = load(state, keys);
-  applyUpdates(
-    draft,
-    resolveUpdateIds(target, draft),
-    changes,
-    selectIdOf(config),
-  );
-  return commit(draft, keys);
-}
+  selectId: SelectEntityId<any>,
+): FlaggedEntityStateRecord {
+  const entityMap: EntityMap<any> = state[keys.entityMapKey];
+  let nextEntityMap: EntityMap<any> | undefined;
+  const moves: EntityMove[] = [];
 
-export function removeFlaggedEntitiesFromState(
-  state: object,
-  target: EntityId[] | ((entity: any) => boolean),
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const draft = load(state, keys);
-  const ids =
-    typeof target === 'function'
-      ? draft.ids.filter((id) => target(draft.entityMap[id]))
-      : target;
-  removeIds(draft, ids);
-  return commit(draft, keys);
-}
+  for (const id of ids) {
+    const entity = entityMap[id];
+    const entityChanges =
+      typeof changes === 'function' ? changes(entity) : changes;
+    if (!hasChanges(entity, entityChanges)) {
+      continue;
+    }
+    const updatedEntity = { ...entity, ...entityChanges };
+    nextEntityMap ??= { ...entityMap };
+    const newId = selectId(updatedEntity);
+    if (newId === id) {
+      nextEntityMap[id] = updatedEntity;
+    } else {
+      moves.push({ id, newId, entity: updatedEntity });
+    }
+  }
 
-export function removeAllFlaggedEntitiesFromState(
-  state: object,
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const draft = load(state, keys);
-  const flagsEmpty = draft.flagIds.every((ids) => ids.length === 0);
-  if (draft.ids.length === 0 && flagsEmpty) {
+  if (!nextEntityMap) {
     return {};
   }
-  draft.entityMap = {};
-  draft.ids = [];
-  draft.mapChanged = true;
-  draft.idsChanged = true;
-  for (let index = 0; index < draft.flagIds.length; index++) {
-    if (draft.flagIds[index].length > 0) {
-      draft.flagIds[index] = [];
-      draft.flagChanged[index] = true;
-    }
+  if (moves.length === 0) {
+    return { [keys.entityMapKey]: nextEntityMap };
   }
-  return commit(draft, keys);
+
+  assertUniqueIdsAfterMoves(entityMap, moves);
+
+  const newIds = new Map<EntityId, EntityId>();
+  for (const move of moves) {
+    delete nextEntityMap[move.id];
+    newIds.set(move.id, move.newId);
+  }
+  for (const move of moves) {
+    nextEntityMap[move.newId] = move.entity;
+    warnIdChange(move.id, move.newId);
+  }
+
+  return {
+    [keys.entityMapKey]: nextEntityMap,
+    [keys.idsKey]: (state[keys.idsKey] as EntityId[]).map(
+      (id) => newIds.get(id) ?? id,
+    ),
+    ...removeFromFlags(state, keys, new Set(newIds.keys())),
+  };
 }
 
-export function updateFlagOnState(
-  state: object,
-  flag: string,
-  config: RuntimeConfig,
-  update: (draft: Draft, index: number) => void,
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const index = flagIndex(keys, flag);
-  if (index < 0) {
+/**
+ * A move may land on an id that another move vacates (a swap), but not on an
+ * id that stays in the collection or that another move also lands on.
+ */
+function assertUniqueIdsAfterMoves(
+  entityMap: EntityMap<unknown>,
+  moves: readonly EntityMove[],
+): void {
+  const vacatedIds = new Set(moves.map((move) => String(move.id)));
+  const landedIds = new Set<string>();
+  for (const move of moves) {
+    const newId = String(move.newId);
+    if (
+      landedIds.has(newId) ||
+      (hasEntity(entityMap, move.newId) && !vacatedIds.has(newId))
+    ) {
+      throw new Error(
+        `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "${move.id}" to id "${move.newId}": that id is already in the collection.`,
+      );
+    }
+    landedIds.add(newId);
+  }
+}
+
+function warnIdChange(id: EntityId, newId: EntityId): void {
+  if (isDevMode()) {
+    console.warn(
+      `@ngrx-toolkit/core: withFlaggedEntities changed an entity id from "${id}" to "${newId}". The entity was moved and its flags were dropped. Updating is not a way to change an id.`,
+    );
+  }
+}
+
+/** Removes the entities with `ids` (resolved by {@link resolveEntityIds}). */
+export function removeEntities(
+  state: FlaggedEntityStateRecord,
+  keys: FlaggedEntityStateKeys,
+  ids: readonly EntityId[],
+): FlaggedEntityStateRecord {
+  if (ids.length === 0) {
     return {};
   }
-  const draft = load(state, keys);
-  update(draft, index);
-  return commit(draft, keys);
-}
-
-export function flagIdsInState(
-  state: object,
-  flag: string,
-  target: FlagTarget,
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  return updateFlagOnState(state, flag, config, (draft, index) => {
-    const have = new Set(draft.flagIds[index]);
-    const inCollection = new Set(draft.ids);
-    const next = draft.flagIds[index].slice();
-    let changed = false;
-    for (const id of resolveFlagTarget(target, draft)) {
-      if (!inCollection.has(id) || have.has(id)) {
-        continue;
-      }
-      have.add(id);
-      next.push(id);
-      changed = true;
-    }
-    if (changed) {
-      draft.flagIds[index] = next;
-      draft.flagChanged[index] = true;
-    }
-  });
-}
-
-export function unflagIdsInState(
-  state: object,
-  flag: string,
-  target: FlagTarget,
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  return updateFlagOnState(state, flag, config, (draft, index) => {
-    const remove = new Set<EntityId>();
-    const have = new Set(draft.flagIds[index]);
-    for (const id of resolveFlagTarget(target, draft)) {
-      if (have.has(id)) {
-        remove.add(id);
-      }
-    }
-    if (remove.size === 0) {
-      return;
-    }
-    draft.flagIds[index] = draft.flagIds[index].filter((id) => !remove.has(id));
-    draft.flagChanged[index] = true;
-  });
-}
-
-export function toggleFlagInState(
-  state: object,
-  flag: string,
-  target: FlagTarget,
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  return updateFlagOnState(state, flag, config, (draft, index) => {
-    const inCollection = new Set(draft.ids);
-    const membership = new Set(draft.flagIds[index]);
-    const seen = new Set<EntityId>();
-    let changed = false;
-    const resolved = resolveFlagTarget(target, draft);
-    for (const id of resolved) {
-      if (seen.has(id) || !inCollection.has(id)) {
-        continue;
-      }
-      seen.add(id);
-      if (membership.has(id)) {
-        membership.delete(id);
-      } else {
-        membership.add(id);
-      }
-      changed = true;
-    }
-    if (!changed) {
-      return;
-    }
-    const next: EntityId[] = [];
-    for (const id of draft.flagIds[index]) {
-      if (membership.has(id)) {
-        next.push(id);
-        membership.delete(id);
-      }
-    }
-    for (const id of resolved) {
-      if (membership.has(id)) {
-        next.push(id);
-        membership.delete(id);
-      }
-    }
-    draft.flagIds[index] = next;
-    draft.flagChanged[index] = true;
-  });
-}
-
-export function flagAllInState(
-  state: object,
-  flag: string,
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  return updateFlagOnState(state, flag, config, (draft, index) => {
-    const have = new Set(draft.flagIds[index]);
-    const next = draft.flagIds[index].slice();
-    let changed = false;
-    for (const id of draft.ids) {
-      if (have.has(id)) {
-        continue;
-      }
-      have.add(id);
-      next.push(id);
-      changed = true;
-    }
-    if (changed) {
-      draft.flagIds[index] = next;
-      draft.flagChanged[index] = true;
-    }
-  });
-}
-
-export function unflagAllInState(
-  state: object,
-  flag: string,
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  return updateFlagOnState(state, flag, config, (draft, index) => {
-    if (draft.flagIds[index].length === 0) {
-      return;
-    }
-    draft.flagIds[index] = [];
-    draft.flagChanged[index] = true;
-  });
-}
-
-export function clearFlagsInState(
-  state: object,
-  config: RuntimeConfig,
-): Record<string, unknown> {
-  const keys = getFlaggedEntityKeys(config);
-  const draft = load(state, keys);
-  for (let index = 0; index < draft.flagIds.length; index++) {
-    if (draft.flagIds[index].length > 0) {
-      draft.flagIds[index] = [];
-      draft.flagChanged[index] = true;
+  const removedIds = new Set(ids);
+  const entityMap: EntityMap<unknown> = state[keys.entityMapKey];
+  const nextEntityMap: EntityMap<unknown> = {};
+  const nextIds: EntityId[] = [];
+  for (const id of state[keys.idsKey] as EntityId[]) {
+    if (!removedIds.has(id)) {
+      nextEntityMap[id] = entityMap[id];
+      nextIds.push(id);
     }
   }
-  return commit(draft, keys);
+  return {
+    [keys.entityMapKey]: nextEntityMap,
+    [keys.idsKey]: nextIds,
+    ...removeFromFlags(state, keys, removedIds),
+  };
+}
+
+export function removeAllEntities(
+  state: FlaggedEntityStateRecord,
+  keys: FlaggedEntityStateKeys,
+): FlaggedEntityStateRecord {
+  const result = clearFlags(state, keys.flagIdsKeys);
+  if ((state[keys.idsKey] as EntityId[]).length > 0) {
+    result[keys.entityMapKey] = {};
+    result[keys.idsKey] = [];
+  }
+  return result;
+}
+
+/** Appends the `ids` (resolved by {@link resolveEntityIds}) that lack the flag. */
+export function flagIds(
+  state: FlaggedEntityStateRecord,
+  flagIdsKey: string,
+  ids: readonly EntityId[],
+): FlaggedEntityStateRecord {
+  const currentIds: EntityId[] = state[flagIdsKey];
+  const flaggedIds = new Set(currentIds);
+  const addedIds = ids.filter((id) => !flaggedIds.has(id));
+  return addedIds.length > 0
+    ? { [flagIdsKey]: [...currentIds, ...addedIds] }
+    : {};
+}
+
+export function unflagIds(
+  state: FlaggedEntityStateRecord,
+  flagIdsKey: string,
+  ids: readonly EntityId[],
+): FlaggedEntityStateRecord {
+  if (ids.length === 0) {
+    return {};
+  }
+  const currentIds: EntityId[] = state[flagIdsKey];
+  const removedIds = new Set(ids);
+  const keptIds = currentIds.filter((id) => !removedIds.has(id));
+  return keptIds.length !== currentIds.length ? { [flagIdsKey]: keptIds } : {};
+}
+
+export function toggleIds(
+  state: FlaggedEntityStateRecord,
+  flagIdsKey: string,
+  ids: readonly EntityId[],
+): FlaggedEntityStateRecord {
+  if (ids.length === 0) {
+    return {};
+  }
+  const currentIds: EntityId[] = state[flagIdsKey];
+  const flaggedIds = new Set(currentIds);
+  const toggledIds = new Set(ids);
+  return {
+    [flagIdsKey]: [
+      ...currentIds.filter((id) => !toggledIds.has(id)),
+      ...ids.filter((id) => !flaggedIds.has(id)),
+    ],
+  };
 }

@@ -1,7 +1,10 @@
 import { type } from '@ngrx/signals';
+import * as devMode from '../immutable-state/is-dev-mode';
 import { flaggedEntityConfig } from './config';
 
 describe('flaggedEntityConfig', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it('returns the same object', () => {
     const config = {
       entity: type<{ id: number }>(),
@@ -59,6 +62,17 @@ describe('flaggedEntityConfig', () => {
         entity: type<{ id: number }>(),
         flags: ['selected'],
         collection: '_todos',
+      }),
+    ).not.toThrow();
+  });
+
+  it('skips the checks in production mode', () => {
+    jest.spyOn(devMode, 'isDevMode').mockReturnValue(false);
+
+    expect(() =>
+      flaggedEntityConfig({
+        entity: type<{ id: number }>(),
+        flags: ['Selected'] as unknown as ['selected'],
       }),
     ).not.toThrow();
   });
