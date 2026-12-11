@@ -99,15 +99,11 @@ export type FlaggedEntityProps<Config extends AnyFlaggedEntityConfig> =
   >;
 
 /**
- * `changes` of the update updaters. With the default `selectId`
- * (`entity.id`), `id` cannot be changed.
+ * `changes` of the update updaters: NgRx's `EntityChanges` of the entity.
+ * An update that would change the id is skipped at runtime.
  */
 export type FlaggedEntityChanges<Config extends AnyFlaggedEntityConfig> =
-  Config extends { selectId: SelectEntityId<never> }
-    ? EntityChanges<EntityOf<Config>>
-    :
-        | Partial<Omit<EntityOf<Config>, 'id'>>
-        | ((entity: EntityOf<Config>) => Partial<Omit<EntityOf<Config>, 'id'>>);
+  EntityChanges<EntityOf<Config>>;
 
 export type FlaggedEntityPredicate<Config extends AnyFlaggedEntityConfig> = (
   entity: EntityOf<Config>,

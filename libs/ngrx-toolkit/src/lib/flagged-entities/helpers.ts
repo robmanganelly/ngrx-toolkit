@@ -267,9 +267,10 @@ export function updateEntities(
 
   for (const id of ids) {
     const entity = entityMap[id];
-    const entityChanges =
+    const entityChanges: object | null | undefined =
       typeof changes === 'function' ? changes(entity) : changes;
-    if (!hasChanges(entity, entityChanges)) {
+    // Nullish changes, from untyped code, change nothing, as when spread.
+    if (entityChanges == null || !hasChanges(entity, entityChanges)) {
       continue;
     }
     const updatedEntity = { ...entity, ...entityChanges };

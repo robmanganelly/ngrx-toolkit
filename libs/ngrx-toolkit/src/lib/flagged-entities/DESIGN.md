@@ -150,8 +150,8 @@ Every updater is a standalone function returning `PartialStateUpdater<FlaggedEnt
 
 **Id changes in updates.** Updating is not a way to change an id.
 
-- With the default `selectId` (`entity.id`), `changes` cannot contain `id` at the type level (`Partial<Omit<E, 'id'>>`).
-- With a custom `selectId` the key cannot be expressed in the type. At runtime, if `selectId(updated)` differs from the old id, the update of that entity is skipped and `console.error` reports it, in production as well as dev mode. The updater never throws. The other entities in the same call are still updated. The same check catches `id` in `changes` from untyped code with the default `selectId`.
+- `changes` is typed as NgRx's `EntityChanges<E>`, so `id` (or the field a custom `selectId` reads) compiles, as in NgRx. The types could only reject an `id` written inline, not one carried by a `Partial<E>` value, so the rule is enforced at runtime only.
+- At runtime, if `selectId(updated)` differs from the old id, the update of that entity is skipped and `console.error` reports it, in production as well as dev mode. The updater never throws. The other entities in the same call are still updated.
 - To give an entity a new id, remove it and add it again.
 
 ### Flag updaters
@@ -274,7 +274,7 @@ Types (`Assert` / `IsEqual` from `test-utils/types.ts`):
 
 - Member names and types for unnamed and named collections, and for a config typed with `FlaggedEntityConfig`.
 - `FlagOf`, `FlaggedEntityState`, `FlaggedEntityProps` for a sample config.
-- Negative cases: an undeclared flag; an updater with another collection's config; `changes` containing `id` with the default `selectId`; missing `selectId` for an entity without `id`; a stock NgRx `removeEntity` against the store; a member the store does not have; flag names with a leading uppercase letter or `_`.
+- Negative cases: an undeclared flag; an updater with another collection's config; missing `selectId` for an entity without `id`; a stock NgRx `removeEntity` against the store; a member the store does not have; flag names with a leading uppercase letter or `_`.
 
 Jest runs with `isolatedModules`, so it does not type-check. The type specs are checked with `tsc -p libs/ngrx-toolkit/tsconfig.spec.json --noEmit`.
 

@@ -1,6 +1,7 @@
 import { Signal } from '@angular/core';
 import { patchState, signalStore, type } from '@ngrx/signals';
 import {
+  EntityChanges,
   EntityId,
   EntityMap,
   removeEntity,
@@ -11,6 +12,7 @@ import { flaggedEntityConfig } from './config';
 import { addFlaggedEntity, updateFlaggedEntity } from './entity-updaters';
 import { flagEntities, flagOnlyEntities } from './flag-updaters';
 import {
+  FlaggedEntityChanges,
   FlaggedEntityConfig,
   FlaggedEntityProps,
   FlaggedEntityState,
@@ -156,6 +158,25 @@ describe('withFlaggedEntities types', () => {
     expect(updater).toEqual(expect.any(Function));
   });
 
+  it('types changes as EntityChanges, as in NgRx', () => {
+    type Shape =
+      | { id: number; kind: 'circle'; r: number }
+      | { id: number; kind: 'rect'; w: number };
+    const shapes = flaggedEntityConfig({
+      entity: type<Shape>(),
+      flags: ['selected'],
+    });
+
+    // Variant-only keys of a union entity are accepted.
+    updateFlaggedEntity({ id: 1, changes: { r: 2 } }, shapes);
+    // `id` compiles, as in NgRx; the update is skipped at runtime.
+    updateFlaggedEntity({ id: 1, changes: { id: 2 } }, named);
+
+    type _Changes = Assert<
+      IsEqual<FlaggedEntityChanges<typeof named>, EntityChanges<Todo>>
+    >;
+  });
+
   it('rejects invalid configs and updaters', () => {
     const store = new (signalStore(
       { protectedState: false },
@@ -169,9 +190,6 @@ describe('withFlaggedEntities types', () => {
 
       // @ts-expect-error 'archived' is not a declared flag
       flagOnlyEntities('archived', [1], named);
-
-      // @ts-expect-error the default selectId cannot change `id`
-      updateFlaggedEntity({ id: 1, changes: { id: 2 } }, named);
 
       // @ts-expect-error the unnamed config targets other state keys
       patchState(store, addFlaggedEntity({ id: 1, title: 'a' }, unnamed));
