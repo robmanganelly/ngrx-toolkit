@@ -151,8 +151,8 @@ Every updater is a standalone function returning `PartialStateUpdater<FlaggedEnt
 **Id changes in updates.** Updating is not a way to change an id.
 
 - With the default `selectId` (`entity.id`), `changes` cannot contain `id` at the type level (`Partial<Omit<E, 'id'>>`).
-- With a custom `selectId` the key cannot be expressed in the type. At runtime, if `selectId(updated)` differs from the old id, the entity is moved to the new id (keeping its position in `flaggedIds`) and its flags are dropped. In dev mode this also logs a warning.
-- The updater checks the ids that result from every move in that call. If they are not unique, it throws `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "<old>" to id "<new>": that id is already in the collection.`, in production as well as dev mode. A throw cancels the whole `patchState`, so no slice changes. A move onto an id that another move in the same call vacates is allowed, so two entities can swap ids; both lose their flags.
+- With a custom `selectId` the key cannot be expressed in the type. At runtime, if `selectId(updated)` differs from the old id, the update of that entity is skipped and `console.error` reports it, in production as well as dev mode. The updater never throws. The other entities in the same call are still updated. The same check catches `id` in `changes` from untyped code with the default `selectId`.
+- To give an entity a new id, remove it and add it again.
 
 ### Flag updaters
 
@@ -266,7 +266,7 @@ Runtime (Jest):
 - No-op updaters return `{}`; updaters return only the slices they change; previous state is never mutated.
 - `FlagMap` shows the latest entity after an update; `FlagIds` has no duplicates and only contains ids in the collection.
 - Ids that match only after string conversion are ignored, with a warning in dev mode only. Ids named after `Object.prototype` members work.
-- Id changes through a custom `selectId`: entity moved, flags dropped, dev-only warning; a collision throws in dev and production mode and leaves every slice unchanged; swaps and moves onto vacated ids work.
+- Updates that would change an id (custom `selectId`, or `id` in untyped `changes`): skipped and reported with `console.error` in dev and production mode, no throw, other entities in the same call still updated, flags untouched.
 - Two collections in one store stay independent; coexistence with `withEntities` on the same collection name.
 - Dev-mode config checks throw, and are skipped in production mode.
 
@@ -288,4 +288,4 @@ Jest runs with `isolatedModules`, so it does not type-check. The type specs are 
 - Registering flags after setup.
 - Narrowing ids to the `selectId` return type.
 - Interop with `withEntityResources` or `withDataService`.
-- Moving flags when an id changes.
+- Changing an entity id (an explicit updater that moves position and flags).

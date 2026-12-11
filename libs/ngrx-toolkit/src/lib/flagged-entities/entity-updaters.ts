@@ -292,9 +292,9 @@ export function upsertFlaggedEntities(
  * Shallow-merges changes into one entity. Does nothing if the id is not in
  * the collection. The entity keeps its flags.
  *
- * With the default `selectId`, `changes` cannot contain `id`. With a custom
- * `selectId`, an entity whose id changes keeps its position and loses its
- * flags. If that id is already in the collection, the updater throws.
+ * Updating is not a way to change an id. With the default `selectId`,
+ * `changes` cannot contain `id`. With a custom `selectId`, an update that
+ * would change the id is skipped, and an error is logged.
  *
  * @usageNotes
  *
@@ -330,7 +330,8 @@ export function updateFlaggedEntity(
  *
  * Shallow-merges changes into the entities with the given ids, or into the
  * entities that match a predicate. Entities keep their flags.
- * Id changes behave as in {@link updateFlaggedEntity}.
+ * Updates that would change an id are skipped, as in
+ * {@link updateFlaggedEntity}.
  *
  * @usageNotes
  *
@@ -384,7 +385,8 @@ export function updateFlaggedEntities(
  * @description
  *
  * Shallow-merges changes into every entity. Entities keep their flags.
- * Id changes behave as in {@link updateFlaggedEntity}.
+ * Updates that would change an id are skipped, as in
+ * {@link updateFlaggedEntity}.
  *
  * @usageNotes
  *
