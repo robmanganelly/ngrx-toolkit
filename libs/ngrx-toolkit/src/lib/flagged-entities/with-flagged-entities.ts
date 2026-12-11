@@ -4,9 +4,11 @@ import {
   SignalStoreFeature,
   signalStoreFeature,
   withComputed,
+  withProps,
   withState,
 } from '@ngrx/signals';
 import { EntityId, EntityMap } from '@ngrx/signals/entities';
+import { isDevMode } from '../immutable-state/is-dev-mode';
 import { assertFlaggedEntityConfig } from './config';
 import { getFlaggedEntityStateKeys, getFlagStateKeys } from './keys';
 import {
@@ -75,6 +77,18 @@ export function withFlaggedEntities(
   const flagKeys = config.flags.map((flag) => getFlagStateKeys(config, flag));
 
   return signalStoreFeature(
+    // Decided when the store is defined, so production stores skip the check.
+    isDevMode()
+      ? withUniqueMembers([
+          entityMapKey,
+          idsKey,
+          entitiesKey,
+          ...flagKeys.flatMap(({ flagIdsKey, flagMapKey }) => [
+            flagIdsKey,
+            flagMapKey,
+          ]),
+        ])
+      : noCheck,
     withState(() => {
       const state: Record<string, EntityMap<unknown> | EntityId[]> = {
         [entityMapKey]: {},
@@ -108,4 +122,28 @@ export function withFlaggedEntities(
       return props;
     }),
   );
+}
+
+const noCheck: SignalStoreFeature<EmptyFeatureResult, EmptyFeatureResult> = (
+  store,
+) => store;
+
+/**
+ * Dev-mode guard: throws if the store already has one of `memberKeys`. Two
+ * flagged collections can generate the same member, for example collection
+ * `a` with flag `bC` and collection `aB` with flag `c` (`aBCFlagIds`), and
+ * would then share one flag array.
+ */
+function withUniqueMembers(
+  memberKeys: readonly string[],
+): SignalStoreFeature<EmptyFeatureResult, EmptyFeatureResult> {
+  return withProps((store: Record<string, unknown>) => {
+    const takenKey = memberKeys.find((key) => Object.hasOwn(store, key));
+    if (takenKey !== undefined) {
+      throw new Error(
+        `@ngrx-toolkit/core: withFlaggedEntities cannot add member "${takenKey}": the store already has a member with that name. Rename the collection or the flag.`,
+      );
+    }
+    return {};
+  });
 }

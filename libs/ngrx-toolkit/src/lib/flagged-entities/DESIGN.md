@@ -104,7 +104,8 @@ Naming rules:
 - Entity members carry `Flagged`, so they never collide with `withEntities` members (`todoEntityMap`, `todoIds`, `todoEntities`). A store may hold both features on the same collection name.
 - Flag members carry `Flag`, so they never collide with `withDataService` (`selectedIds`, `selectedEntities`).
 - Collection first, then flag, then kind: `todo` + `Selected` + `FlagIds`.
-- Calling `withFlaggedEntities` twice with the same collection (or twice unnamed) is a user error. NgRx's dev-mode override warning reports it.
+- No separator sits between collection and flag, so two collections can generate the same flag member: collection `a` with flag `bC` and collection `aB` with flag `c` both give `aBCFlagIds`, and an unnamed collection with flag `todoSelected` collides with collection `todo` with flag `selected`. Calling `withFlaggedEntities` twice with the same collection (or twice unnamed) collides on every member.
+- In dev mode, `withFlaggedEntities` adds a `withProps` step before its state that throws if the store already has any of its members, from another flagged collection or any other feature. Whether to add the step is decided when the store is defined, so production stores don't contain it.
 
 State is public, as in `withEntities`. `protectedState` (on by default) blocks writes from outside the store. Inside the store, a raw `patchState` on these keys can break the invariants below; the updaters are the supported way to write. The state shape is public API.
 

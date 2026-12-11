@@ -2,6 +2,7 @@ import { effect } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, type } from '@ngrx/signals';
 import { addEntity, withEntities } from '@ngrx/signals/entities';
+import * as devMode from '../immutable-state/is-dev-mode';
 import { flaggedEntityConfig } from './config';
 import {
   addFlaggedEntity,
@@ -105,6 +106,54 @@ describe('withFlaggedEntities', () => {
 
     expect(store.todoEntities()).toEqual([{ id: 1, title: 'ngrx' }]);
     expect(store.todoFlaggedEntities()).toEqual([{ id: 2, title: 'toolkit' }]);
+  });
+
+  describe('member collisions', () => {
+    const ab = flaggedEntityConfig({
+      entity: type<Todo>(),
+      flags: ['c'],
+      collection: 'aB',
+    });
+    const a = flaggedEntityConfig({
+      entity: type<Todo>(),
+      flags: ['bC'],
+      collection: 'a',
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('throws in dev mode when two collections generate the same member', () => {
+      const Store = signalStore(
+        withFlaggedEntities(ab),
+        withFlaggedEntities(a),
+      );
+
+      expect(() => new Store()).toThrow(
+        '@ngrx-toolkit/core: withFlaggedEntities cannot add member "aBCFlagIds": the store already has a member with that name. Rename the collection or the flag.',
+      );
+    });
+
+    it('throws in dev mode for the same collection added twice', () => {
+      const Store = signalStore(
+        withFlaggedEntities(ab),
+        withFlaggedEntities(ab),
+      );
+
+      expect(() => new Store()).toThrow(
+        /cannot add member "aBFlaggedEntityMap"/,
+      );
+    });
+
+    it('leaves the check out of stores defined in production mode', () => {
+      jest.spyOn(devMode, 'isDevMode').mockReturnValue(false);
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const Store = signalStore(
+        withFlaggedEntities(ab),
+        withFlaggedEntities(a),
+      );
+
+      expect(() => new Store()).not.toThrow();
+    });
   });
 
   it('checks a hand-built config in dev mode', () => {
