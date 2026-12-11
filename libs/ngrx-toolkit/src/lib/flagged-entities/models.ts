@@ -40,15 +40,40 @@ export type FlagOf<Config extends AnyFlaggedEntityConfig> =
 
 export type EntityOf<Config extends AnyFlaggedEntityConfig> = Config['entity'];
 
+/** Union of the characters of `S`. */
+type CharOf<S extends string> = S extends `${infer Char}${infer Rest}`
+  ? Char | CharOf<Rest>
+  : never;
+
+type LowercaseLetter = CharOf<'abcdefghijklmnopqrstuvwxyz'>;
+type IdentifierChar =
+  | LowercaseLetter
+  | Uppercase<LowercaseLetter>
+  | CharOf<'0123456789_$'>;
+
+type IsIdentifierTail<Rest extends string> =
+  Rest extends `${infer Char}${infer Tail}`
+    ? Char extends IdentifierChar
+      ? IsIdentifierTail<Tail>
+      : false
+    : true;
+
 /**
- * Rejects flag names that start with an uppercase letter (`Selected` and
- * `selected` would generate the same members) or with `_` (a private member
- * without a collection, a public one with it).
+ * Type counterpart of the dev-mode regex `/^[a-z$][a-zA-Z0-9_$]*$/`: a flag
+ * name is a JavaScript identifier, so every member works with dot access, and
+ * it starts with a lowercase letter or `$`. That rules out a leading uppercase
+ * letter (`Selected` and `selected` would generate the same members), a
+ * leading `_` (a private member without a collection, a public one with it),
+ * a leading digit, spaces, `-`, and `''`.
  */
-type FlagName<Flag extends string> = Flag extends `_${string}`
-  ? never
-  : Flag extends Uncapitalize<Flag>
-    ? Flag
+type FlagName<Flag extends string> = string extends Flag
+  ? Flag
+  : Flag extends `${infer First}${infer Rest}`
+    ? First extends LowercaseLetter | '$'
+      ? IsIdentifierTail<Rest> extends true
+        ? Flag
+        : never
+      : never
     : never;
 
 export type ValidFlagNames<Flags extends readonly string[]> = {

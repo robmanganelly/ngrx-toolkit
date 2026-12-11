@@ -55,7 +55,7 @@ It also fits when a UI library drives the interaction but the store should stay 
 - `collection` (optional): a name that prefixes every member of the store
 - `selectId` (optional): how to read an entity's id. Defaults to `entity.id`, and is required when the entity has no `id` property
 
-The compiler only lets you use the flags you declared. In dev mode, `flaggedEntityConfig` also throws for an empty flag list, a duplicate flag, or a flag name that is not a valid identifier.
+The compiler only lets you use the flags you declared. A flag name must be a valid JavaScript identifier that starts with a lowercase letter or `$` (`selected`, `isDirty`, `$pending`, `step2`), so every member works with dot access. The compiler rejects other names, and in dev mode `flaggedEntityConfig` also throws for them, for an empty flag list, and for a duplicate flag.
 
 ### Named Collection
 
