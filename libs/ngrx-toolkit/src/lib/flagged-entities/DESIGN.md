@@ -251,6 +251,8 @@ The feature lives in `with-flagged-entities.ts`, following the repo's `with-<nam
 
 **Writes.** Every updater checks what would change before it copies anything, and copies only the slices it changes. A flag write never copies the entity map or `ids`, and a no-op copies nothing. Flag writes build a `Set` from the current `FlagIds`, so each is O(f + k) for f flagged ids and k targets. Removal rebuilds the entity map from `ids` instead of spreading it and deleting keys. Entity presence is an own-property check, so ids such as `constructor` are not mistaken for entities.
 
+**Flag maps.** Each `{flag}FlagMap` computed rebuilds from `entityMap` and the flag's ids, O(f), whenever either changes. It uses a shallow `equal` (same keys, same entity references), so it keeps its previous reference, and doesn't notify readers, unless an entity with that flag was added, removed or replaced. Without it, every entity write would hand every flag map a new reference.
+
 **Computeds.** `FlagMap` is built from `FlagIds` and the entity map, so it always shows the latest entity and needs no syncing.
 
 ## Tests

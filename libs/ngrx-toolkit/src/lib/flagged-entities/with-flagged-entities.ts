@@ -96,16 +96,34 @@ export function withFlaggedEntities(
       };
       for (const { flagIdsKey, flagMapKey } of flagKeys) {
         const flagIds = store[flagIdsKey] as Signal<EntityId[]>;
-        props[flagMapKey] = computed(() => {
-          const entities = entityMap();
-          const flaggedEntities: EntityMap<unknown> = {};
-          for (const id of flagIds()) {
-            flaggedEntities[id] = entities[id];
-          }
-          return flaggedEntities;
-        });
+        props[flagMapKey] = computed(
+          () => {
+            const entities = entityMap();
+            const flaggedEntities: EntityMap<unknown> = {};
+            for (const id of flagIds()) {
+              flaggedEntities[id] = entities[id];
+            }
+            return flaggedEntities;
+          },
+          { equal: hasSameEntries },
+        );
       }
       return props;
     }),
+  );
+}
+
+/**
+ * Keeps a flag map's previous reference when it holds the same entities, so
+ * writes to entities without the flag don't notify its readers.
+ */
+function hasSameEntries(
+  previous: EntityMap<unknown>,
+  next: EntityMap<unknown>,
+): boolean {
+  const keys = Object.keys(previous);
+  return (
+    keys.length === Object.keys(next).length &&
+    keys.every((key) => Object.hasOwn(next, key) && previous[key] === next[key])
   );
 }

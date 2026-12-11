@@ -142,6 +142,83 @@ describe('withFlaggedEntities', () => {
     expect(store.selectedFlagMap()).toEqual({});
   });
 
+  describe('flag maps', () => {
+    const config = flaggedEntityConfig({
+      entity: type<Todo>(),
+      flags: ['selected', 'dirty'],
+    });
+
+    function setup() {
+      const store = new (signalStore(
+        { protectedState: false },
+        withFlaggedEntities(config),
+      ))();
+      patchState(
+        store,
+        addFlaggedEntity({ id: 1, title: 'a' }, config),
+        addFlaggedEntity({ id: 2, title: 'b' }, config),
+        flagEntities('selected', 1, config),
+      );
+      const runs = { selected: 0, dirty: 0 };
+      TestBed.runInInjectionContext(() => {
+        effect(() => {
+          store.selectedFlagMap();
+          runs.selected++;
+        });
+        effect(() => {
+          store.dirtyFlagMap();
+          runs.dirty++;
+        });
+      });
+      TestBed.flushEffects();
+      return { store, runs };
+    }
+
+    it('keep their reference when an entity without the flag changes', () => {
+      const { store, runs } = setup();
+      const selected = store.selectedFlagMap();
+      const dirty = store.dirtyFlagMap();
+
+      patchState(
+        store,
+        updateFlaggedEntity({ id: 2, changes: { title: 'b2' } }, config),
+        addFlaggedEntity({ id: 3, title: 'c' }, config),
+      );
+      TestBed.flushEffects();
+
+      expect(store.selectedFlagMap()).toBe(selected);
+      expect(store.dirtyFlagMap()).toBe(dirty);
+      expect(runs).toEqual({ selected: 1, dirty: 1 });
+    });
+
+    it('notify only the maps that hold a changed entity', () => {
+      const { store, runs } = setup();
+
+      patchState(
+        store,
+        updateFlaggedEntity({ id: 1, changes: { title: 'a2' } }, config),
+      );
+      TestBed.flushEffects();
+
+      expect(store.selectedFlagMap()[1].title).toBe('a2');
+      expect(runs).toEqual({ selected: 2, dirty: 1 });
+    });
+
+    it('notify when an entity gains or loses the flag', () => {
+      const { store, runs } = setup();
+
+      patchState(store, flagEntities('dirty', 2, config));
+      TestBed.flushEffects();
+      expect(store.dirtyFlagMap()).toEqual({ 2: { id: 2, title: 'b' } });
+      expect(runs).toEqual({ selected: 1, dirty: 2 });
+
+      patchState(store, removeFlaggedEntity(1, config));
+      TestBed.flushEffects();
+      expect(store.selectedFlagMap()).toEqual({});
+      expect(runs).toEqual({ selected: 2, dirty: 2 });
+    });
+  });
+
   it('does not notify when an updater changes nothing', () => {
     const config = flaggedEntityConfig({
       entity: type<Todo>(),
