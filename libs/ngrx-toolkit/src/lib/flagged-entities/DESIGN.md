@@ -81,7 +81,7 @@ Like NgRx's `entityConfig`, it returns its argument unchanged and exists to carr
 | `collection` | no       | `C extends string`           | Prefix for every member. Omitted means unprefixed. `''` is not valid.                       |
 | `selectId`   | no       | `SelectEntityId<NoInfer<E>>` | Required at the type level when `E` has no `id: EntityId`.                                  |
 
-Overloads cover the four combinations of `collection` / `selectId` present or absent, so `C` stays a literal and a missing `selectId` is a compile error for entities without `id`. `ValidFlagNames` rejects a leading uppercase letter (`Selected` and `selected` would generate the same members) and a leading `_` (NgRx would make the member private only when there is no collection) at compile time.
+Overloads cover the four combinations of `collection` / `selectId` present or absent, so `C` stays a literal and a missing `selectId` is a compile error for entities without `id`. `ValidFlagNames` applies the same rule as the dev-mode regex at compile time: a flag name is a JavaScript identifier, so every member works with dot access, and it starts with a lowercase letter or `$`. That rejects a leading uppercase letter (`Selected` and `selected` would generate the same members), a leading `_` (NgRx would make the member private only when there is no collection), a leading digit, spaces, `-`, and `''`.
 
 Dev-mode checks in `flaggedEntityConfig` (and again in `withFlaggedEntities`, for configs built by hand): `flags` is non-empty, has no duplicates, and each name matches the regex above; `collection`, if given, is non-empty. Violations throw. `collection` is not matched against the regex: a leading `_` is a deliberate way to make the whole collection private.
 

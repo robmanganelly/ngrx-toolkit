@@ -29,7 +29,14 @@ describe('flaggedEntityConfig', () => {
       }),
     ).toThrow(/duplicate flag/);
 
-    for (const name of ['Selected', '_archived', '1st', 'not-a-name']) {
+    for (const name of [
+      'Selected',
+      '_archived',
+      '1st',
+      'not-a-name',
+      'has space',
+      '',
+    ]) {
       expect(() =>
         flaggedEntityConfig({
           entity: type<{ id: number }>(),

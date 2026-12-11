@@ -136,17 +136,17 @@ describe('withFlaggedEntities types', () => {
   it('accepts flag names that start with a lowercase letter or $', () => {
     const config = flaggedEntityConfig({
       entity: type<Todo>(),
-      flags: ['selected', '$pending', 'to$do', 'is_dirty'],
+      flags: ['selected', '$pending', 'to$do', 'is_dirty', 'step2'],
     });
 
     type _Flags = Assert<
       IsEqual<
         FlagOf<typeof config>,
-        'selected' | '$pending' | 'to$do' | 'is_dirty'
+        'selected' | '$pending' | 'to$do' | 'is_dirty' | 'step2'
       >
     >;
 
-    expect(config.flags).toHaveLength(4);
+    expect(config.flags).toHaveLength(5);
   });
 
   it('allows an id change with a custom selectId', () => {
@@ -210,6 +210,36 @@ describe('withFlaggedEntities types', () => {
         entity: type<Todo>(),
         // @ts-expect-error a leading _ is not a flag name
         flags: ['_archived'],
+      });
+
+      flaggedEntityConfig({
+        entity: type<Todo>(),
+        // @ts-expect-error an empty string is not a flag name
+        flags: [''],
+      });
+
+      flaggedEntityConfig({
+        entity: type<Todo>(),
+        // @ts-expect-error a leading digit is not a flag name
+        flags: ['1st'],
+      });
+
+      flaggedEntityConfig({
+        entity: type<Todo>(),
+        // @ts-expect-error a space is not allowed in a flag name
+        flags: ['has space'],
+      });
+
+      flaggedEntityConfig({
+        entity: type<Todo>(),
+        // @ts-expect-error a `-` is not allowed in a flag name
+        flags: ['flag-ugly'],
+      });
+
+      flaggedEntityConfig({
+        entity: type<Todo>(),
+        // @ts-expect-error every name is checked, not only the first
+        flags: ['selected', 'is dirty'],
       });
 
       // @ts-expect-error an entity without `id` needs selectId
