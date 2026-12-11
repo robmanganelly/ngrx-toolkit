@@ -251,6 +251,31 @@ describe.each(variants)('entity updaters (%s)', (_, config, idOf) => {
       expect(dirtyIds()).toEqual([idOf(1)]);
     });
 
+    it('treats nullish changes as no changes, without throwing', () => {
+      const { store } = setup(1, 2);
+      const before: Record<string, unknown> = getState(store);
+
+      expect(() =>
+        patchState(
+          store,
+          updateFlaggedEntity(
+            { id: idOf(1), changes: undefined as never },
+            config,
+          ),
+          updateFlaggedEntities(
+            { ids: [idOf(1), idOf(2)], changes: (() => null) as never },
+            config,
+          ),
+          updateAllFlaggedEntities((() => undefined) as never, config),
+        ),
+      ).not.toThrow();
+
+      const after: Record<string, unknown> = getState(store);
+      for (const key of Object.keys(before)) {
+        expect(after[key]).toBe(before[key]);
+      }
+    });
+
     it('applies changes once for a repeated id', () => {
       const { store, entityMap } = setup(1);
 

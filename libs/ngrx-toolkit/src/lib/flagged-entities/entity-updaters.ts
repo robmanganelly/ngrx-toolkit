@@ -292,9 +292,8 @@ export function upsertFlaggedEntities(
  * Shallow-merges changes into one entity. Does nothing if the id is not in
  * the collection. The entity keeps its flags.
  *
- * Updating is not a way to change an id. With the default `selectId`,
- * `changes` cannot contain `id`. With a custom `selectId`, an update that
- * would change the id is skipped, and an error is logged.
+ * Updating is not a way to change an id. An update that would change the id
+ * (by `selectId`) is skipped, and an error is logged.
  *
  * @usageNotes
  *
