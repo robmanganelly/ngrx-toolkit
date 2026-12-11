@@ -25,6 +25,7 @@ const sidebars: SidebarsConfig = {
     'with-reset',
     'with-resource',
     'with-entity-resources',
+    'with-flagged-entities',
     'with-storage-sync',
     'with-undo-redo',
     'with-redux',
