@@ -513,8 +513,6 @@ describe('id changes', () => {
     flags: ['selected', 'dirty'],
     selectId: (entity) => entity.key,
   });
-  const moveError = (from: string, to: string) =>
-    `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "${from}" to id "${to}": that id is already in the collection.`;
 
   function setup(...keys: string[]) {
     const Store = signalStore(
@@ -533,30 +531,29 @@ describe('id changes', () => {
     return store;
   }
 
-  let warn: jest.SpyInstance;
+  let error: jest.SpyInstance;
   beforeEach(() => {
-    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it('moves the entity, keeps its position, and drops its flags', () => {
+  it('skips an update that would change the id, and logs an error', () => {
     const store = setup('a', 'c');
+    const before: Record<string, unknown> = getState(store);
 
     patchState(
       store,
       updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
     );
 
-    expect(store.flaggedIds()).toEqual(['b', 'c']);
-    expect(store.flaggedEntityMap()).toEqual({
-      b: { key: 'b', title: 'A' },
-      c: { key: 'c', title: 'C' },
-    });
-    expect(store.selectedFlagIds()).toEqual(['c']);
-    expect(warn).toHaveBeenCalledTimes(1);
+    const after: Record<string, unknown> = getState(store);
+    for (const key of Object.keys(before)) {
+      expect(after[key]).toBe(before[key]);
+    }
+    expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it('does not warn in production mode', () => {
+  it('skips and logs an error in production mode too', () => {
     jest.spyOn(devMode, 'isDevMode').mockReturnValue(false);
     const store = setup('a');
 
@@ -565,11 +562,12 @@ describe('id changes', () => {
       updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
     );
 
-    expect(store.flaggedIds()).toEqual(['b']);
-    expect(warn).not.toHaveBeenCalled();
+    expect(store.flaggedIds()).toEqual(['a']);
+    expect(store.flaggedEntityMap()).toEqual({ a: { key: 'a', title: 'A' } });
+    expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it('swaps two ids, and both entities lose their flags', () => {
+  it('still updates the other entities in the same call, and keeps flags', () => {
     const store = setup('a', 'b');
 
     patchState(
@@ -577,74 +575,54 @@ describe('id changes', () => {
       updateFlaggedEntities(
         {
           ids: ['a', 'b'],
-          changes: (entity) => ({ key: entity.key === 'a' ? 'b' : 'a' }),
+          changes: (entity) =>
+            entity.key === 'a' ? { key: 'x' } : { title: 'B2' },
         },
         config,
       ),
     );
 
-    expect(store.flaggedIds()).toEqual(['b', 'a']);
-    expect(store.flaggedEntityMap()['b']).toEqual({ key: 'b', title: 'A' });
-    expect(store.flaggedEntityMap()['a']).toEqual({ key: 'a', title: 'B' });
-    expect(store.selectedFlagIds()).toEqual([]);
+    expect(store.flaggedIds()).toEqual(['a', 'b']);
+    expect(store.flaggedEntityMap()).toEqual({
+      a: { key: 'a', title: 'A' },
+      b: { key: 'b', title: 'B2' },
+    });
+    expect(store.selectedFlagIds()).toEqual(['a', 'b']);
+    expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it('moves onto an id that another move vacates', () => {
-    const store = setup('a', 'b');
-
-    patchState(
-      store,
-      updateFlaggedEntities(
-        {
-          ids: ['a', 'b'],
-          changes: (entity) => ({ key: entity.key === 'a' ? 'b' : 'c' }),
-        },
-        config,
-      ),
-    );
-
-    expect(store.flaggedIds()).toEqual(['b', 'c']);
-    expect(store.flaggedEntityMap()['b'].title).toBe('A');
-  });
-
-  it.each([true, false])(
-    'throws for an id that stays in the collection (dev mode: %s)',
-    (isDevMode) => {
-      jest.spyOn(devMode, 'isDevMode').mockReturnValue(isDevMode);
-      const store = setup('a', 'b');
-
-      expect(() =>
-        patchState(
-          store,
-          updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
-        ),
-      ).toThrow(moveError('a', 'b'));
-    },
-  );
-
-  it('throws when two moves land on the same id', () => {
+  it('skips updates that would make ids collide, without throwing', () => {
     const store = setup('a', 'b');
 
     expect(() =>
       patchState(store, updateAllFlaggedEntities({ key: 'c' }, config)),
-    ).toThrow(moveError('b', 'c'));
+    ).not.toThrow();
+    expect(store.flaggedIds()).toEqual(['a', 'b']);
+    expect(error).toHaveBeenCalledTimes(2);
   });
 
-  it('applies nothing from the patchState that throws', () => {
-    const store = setup('a', 'b');
-    const before: Record<string, unknown> = getState(store);
+  it('skips an id in untyped changes with the default selectId', () => {
+    const itemConfig = flaggedEntityConfig({
+      entity: type<Item>(),
+      flags: ['selected'],
+    });
+    const Store = signalStore(
+      { protectedState: false },
+      withFlaggedEntities(itemConfig),
+    );
+    const store = new Store();
+    patchState(store, addFlaggedEntity({ id: 1, title: 'a' }, itemConfig));
 
-    expect(() =>
-      patchState(
-        store,
-        addFlaggedEntity({ key: 'c', title: 'C' }, config),
-        flagEntities('dirty', 'b', config),
-        updateFlaggedEntity({ id: 'a', changes: { key: 'b' } }, config),
+    patchState(
+      store,
+      updateFlaggedEntity(
+        { id: 1, changes: { id: 2, title: 'b' } as never },
+        itemConfig,
       ),
-    ).toThrow(moveError('a', 'b'));
-    const after: Record<string, unknown> = getState(store);
-    for (const key of Object.keys(before)) {
-      expect(after[key]).toBe(before[key]);
-    }
+    );
+
+    expect(store.flaggedIds()).toEqual([1]);
+    expect(store.flaggedEntityMap()).toEqual({ 1: { id: 1, title: 'a' } });
+    expect(error).toHaveBeenCalledTimes(1);
   });
 });

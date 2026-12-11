@@ -249,13 +249,11 @@ export function replaceEntities(
   return result;
 }
 
-type EntityMove = { id: EntityId; newId: EntityId; entity: unknown };
-
 /**
  * Updates the entities with `ids` (resolved by {@link resolveEntityIds}).
- * When a custom `selectId` gives an updated entity a new id, the entity keeps
- * its position and loses its flags. If the ids after every move are not
- * unique, it throws, in production too, and `patchState` applies nothing.
+ * Updating is not a way to change an id: an entity whose update would give it
+ * another id (by `selectId`) is skipped, and an error is logged, in production
+ * too. The other entities are still updated. It never throws.
  */
 export function updateEntities(
   state: FlaggedEntityStateRecord,
@@ -266,7 +264,6 @@ export function updateEntities(
 ): FlaggedEntityStateRecord {
   const entityMap: EntityMap<any> = state[keys.entityMapKey];
   let nextEntityMap: EntityMap<any> | undefined;
-  const moves: EntityMove[] = [];
 
   for (const id of ids) {
     const entity = entityMap[id];
@@ -276,73 +273,23 @@ export function updateEntities(
       continue;
     }
     const updatedEntity = { ...entity, ...entityChanges };
-    nextEntityMap ??= { ...entityMap };
     const newId = selectId(updatedEntity);
-    if (newId === id) {
-      nextEntityMap[id] = updatedEntity;
-    } else {
-      moves.push({ id, newId, entity: updatedEntity });
+    if (newId !== id) {
+      logIdChange(id, newId);
+      continue;
     }
+    nextEntityMap ??= { ...entityMap };
+    nextEntityMap[id] = updatedEntity;
   }
 
-  if (!nextEntityMap) {
-    return {};
-  }
-  if (moves.length === 0) {
-    return { [keys.entityMapKey]: nextEntityMap };
-  }
-
-  assertUniqueIdsAfterMoves(entityMap, moves);
-
-  const newIds = new Map<EntityId, EntityId>();
-  for (const move of moves) {
-    delete nextEntityMap[move.id];
-    newIds.set(move.id, move.newId);
-  }
-  for (const move of moves) {
-    nextEntityMap[move.newId] = move.entity;
-    warnIdChange(move.id, move.newId);
-  }
-
-  return {
-    [keys.entityMapKey]: nextEntityMap,
-    [keys.idsKey]: (state[keys.idsKey] as EntityId[]).map(
-      (id) => newIds.get(id) ?? id,
-    ),
-    ...removeFromFlags(state, keys, new Set(newIds.keys())),
-  };
+  return nextEntityMap ? { [keys.entityMapKey]: nextEntityMap } : {};
 }
 
-/**
- * A move may land on an id that another move vacates (a swap), but not on an
- * id that stays in the collection or that another move also lands on.
- */
-function assertUniqueIdsAfterMoves(
-  entityMap: EntityMap<unknown>,
-  moves: readonly EntityMove[],
-): void {
-  const vacatedIds = new Set(moves.map((move) => String(move.id)));
-  const landedIds = new Set<string>();
-  for (const move of moves) {
-    const newId = String(move.newId);
-    if (
-      landedIds.has(newId) ||
-      (Object.hasOwn(entityMap, move.newId) && !vacatedIds.has(newId))
-    ) {
-      throw new Error(
-        `@ngrx-toolkit/core: withFlaggedEntities cannot move entity "${move.id}" to id "${move.newId}": that id is already in the collection.`,
-      );
-    }
-    landedIds.add(newId);
-  }
-}
-
-function warnIdChange(id: EntityId, newId: EntityId): void {
-  if (isDevMode()) {
-    console.warn(
-      `@ngrx-toolkit/core: withFlaggedEntities changed an entity id from "${id}" to "${newId}". The entity was moved and its flags were dropped. Updating is not a way to change an id.`,
-    );
-  }
+/** Logged in production too: a skipped update drops a change silently otherwise. */
+function logIdChange(id: EntityId, newId: EntityId): void {
+  console.error(
+    `@ngrx-toolkit/core: withFlaggedEntities skipped an update that would change an entity id from "${id}" to "${newId}". Updating is not a way to change an id.`,
+  );
 }
 
 /** Removes the entities with `ids` (resolved by {@link resolveEntityIds}). */
